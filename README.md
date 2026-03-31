@@ -107,3 +107,6 @@ Após a implantação, vá em **Serviços de API Management** ou busque pelo nom
 - Configurar CI/CD com Azure DevOps ou GitHub Actions
 - Habilitar o Developer Portal customizado
 - Integrar com Azure Front Door + WAF para camada extra de proteção
+
+## Autor
+Desenvolvido por Allan Giaretta
