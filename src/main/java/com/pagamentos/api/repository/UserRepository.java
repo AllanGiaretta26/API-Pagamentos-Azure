@@ -1,0 +1,22 @@
+package com.pagamentos.api.repository;
+
+import com.pagamentos.api.entity.User;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+import java.util.Optional;
+import java.util.UUID;
+
+@Repository
+public interface UserRepository extends JpaRepository<User, UUID> {
+
+    // O Spring Data JPA lê o nome do método e gera o SQL automaticamente:
+    // SELECT * FROM users WHERE username = ?
+    Optional<User> findByUsername(String username);
+
+    // SELECT * FROM users WHERE email = ?
+    Optional<User> findByEmail(String email);
+
+    // SELECT COUNT(*) > 0 FROM users WHERE username = ?
+    boolean existsByUsername(String username);
+}
