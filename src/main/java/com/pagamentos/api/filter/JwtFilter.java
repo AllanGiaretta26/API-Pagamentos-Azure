@@ -1,0 +1,68 @@
+package com.pagamentos.api.filter;
+
+import com.pagamentos.api.util.JwtUtil;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import java.io.IOException;
+import java.util.List;
+
+// OncePerRequestFilter garante que esse filtro roda exatamente
+// uma vez por requisição — nunca duas vezes
+@Component
+@RequiredArgsConstructor
+public class JwtFilter extends OncePerRequestFilter {
+
+    private final JwtUtil jwtUtil;
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request,
+                                    HttpServletResponse response,
+                                    FilterChain filterChain)
+            throws ServletException, IOException {
+
+        // Pega o header "Authorization" da requisição
+        // Ex: "Bearer eyJhbGciOiJIUzI1NiJ9..."
+        String authHeader = request.getHeader("Authorization");
+
+        // Se não tem header ou não começa com "Bearer ", deixa passar
+        // O Spring Security vai bloquear depois se o endpoint for protegido
+        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+
+        // Remove o prefixo "Bearer " e fica só com o token
+        String token = authHeader.substring(7);
+
+        // Valida o token
+        if (jwtUtil.isTokenValid(token)) {
+            String username = jwtUtil.extractUsername(token);
+            String role = jwtUtil.extractRole(token);
+
+            // Cria o objeto de autenticação com o usuário e sua role
+            // "ROLE_" é o prefixo que o Spring Security espera
+            UsernamePasswordAuthenticationToken authentication =
+                    new UsernamePasswordAuthenticationToken(
+                            username,
+                            null, // credenciais — null porque já validamos o token
+                            List.of(new SimpleGrantedAuthority("ROLE_" + role))
+                    );
+
+            // Guarda a autenticação no SecurityContext
+            // A partir daqui o Spring sabe quem está logado nessa requisição
+            SecurityContextHolder.getContext().setAuthentication(authentication);
+        }
+
+        // Passa para o próximo filtro da cadeia
+        filterChain.doFilter(request, response);
+    }
+}
