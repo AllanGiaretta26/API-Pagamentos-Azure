@@ -1,0 +1,20 @@
+spring:
+  application:
+    name: api-pagamentos
+  datasource:
+    url: jdbc:postgresql://localhost:5432/pagamentos_db
+    username: SEU_USUARIO
+    password: SUA_SENHA
+  jpa:
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+
+server:
+  port: 8080
+
+app:
+  jwt:
+    secret: "SUA_CHAVE_SECRETA_AQUI"
+    expiration-ms: 86400000
