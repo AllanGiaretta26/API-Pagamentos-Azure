@@ -4,6 +4,8 @@ import com.pagamentos.api.entity.Payment;
 import com.pagamentos.api.entity.PaymentStatus;
 import com.pagamentos.api.repository.PaymentRepository;
 import com.pagamentos.api.service.PaymentService;
+import com.pagamentos.api.service.WebhookService;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -16,6 +18,7 @@ import java.util.UUID;
 public class PaymentServiceImpl implements PaymentService {
 
     private final PaymentRepository paymentRepository;
+    private final WebhookService webhookService;
 
     @Override
     public Payment create(Payment payment) {
@@ -85,6 +88,11 @@ public class PaymentServiceImpl implements PaymentService {
         payment.setStatus(aprovado ? PaymentStatus.APPROVED : PaymentStatus.FAILED);
         payment.setProcessedAt(LocalDateTime.now());
 
-        return paymentRepository.save(payment);
+        Payment salvo = paymentRepository.save(payment);
+
+        // Dispara o webhook após salvar o resultado
+        webhookService.enviar(salvo);
+
+        return salvo;
     }
 }
