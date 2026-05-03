@@ -1,347 +1,333 @@
-# 💳 API de Pagamentos Segura com Azure API Management
+# 💳 API Gateway de Pagamentos
 
-> Guia prático e didático para iniciantes no Azure aprenderem a proteger e gerenciar uma API de pagamentos com o **Azure API Management (APIM)**.
+![Java](https://img.shields.io/badge/Java-21-orange)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.0.6-brightgreen)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue)
+![JWT](https://img.shields.io/badge/Auth-JWT-yellow)
+![Status](https://img.shields.io/badge/status-em%20desenvolvimento-yellow)
+![License](https://img.shields.io/badge/licença-MIT-green)
 
----
-
-## 🤔 O que é o Azure API Management?
-
-Antes de começar, vamos entender o que é o APIM e **por que ele existe**.
-
-Imagine que você tem uma API de pagamentos que processa cartões de crédito, transferências e tokens sensíveis. Sem proteção, qualquer pessoa na internet poderia enviar milhares de requisições por segundo (ataque DDoS), tentar acessar sem autenticação ou roubar dados trafegados.
-
-O **Azure API Management** funciona como um **porteiro inteligente** entre quem consome sua API e o seu servidor:
-
-```
-👤 Usuário / App
-      │
-      ▼
-┌─────────────────────────────────┐
-│   🛡️ Azure API Management       │
-│                                  │
-│  ✔ Verifica identidade (OAuth)   │
-│  ✔ Limita requisições excessivas │
-│  ✔ Bloqueia IPs suspeitos        │
-│  ✔ Registra tudo em logs         │
-└────────────┬────────────────────┘
-             │
-             ▼
-   ⚙️ Sua API de Pagamentos
-   (protegida e nunca exposta diretamente)
-```
-
-> 💡 **Resumindo:** O APIM é a camada de segurança e controle que fica na frente da sua API, protegendo-a sem que você precise reescrever código.
+> API REST de gateway de pagamentos simplificado, desenvolvida em Spring Boot com foco em segurança, boas práticas e integração com serviços Azure.
 
 ---
 
-## 📋 O que você vai aprender neste projeto
+## 📖 Descrição
 
-- ✅ Criar uma instância do Azure API Management no Portal Azure
-- ✅ Configurar autenticação forte com OAuth 2.0 + JWT
-- ✅ Aplicar políticas de segurança (rate limiting, filtro de IP)
-- ✅ Integrar com Azure Key Vault para guardar segredos com segurança
-- ✅ Monitorar sua API com logs e alertas em tempo real
+Este projeto simula um gateway de pagamentos no estilo "Mercado Pago em miniatura". A API recebe pedidos de pagamento, processa via mock, persiste no banco de dados e notifica o lojista via webhook.
 
----
-
-## ✅ Pré-requisitos
-
-Antes de começar, você precisa ter:
-
-| Requisito | Para que serve |
-|-----------|----------------|
-| [Conta gratuita no Azure](https://azure.microsoft.com/free/) | Acessar todos os serviços |
-| Acesso ao [Portal Azure](https://portal.azure.com) | Interface visual para criar recursos |
-| Noções básicas de Azure | Saber o que são Resource Groups e Regiões |
-
-> 🆓 **Dica para iniciantes:** A conta gratuita do Azure oferece créditos iniciais suficientes para seguir este guia inteiro!
-
-### Serviços Azure que serão usados
-
-```
-📦 Recursos do Projeto
-├── 🔧 Azure API Management    → O núcleo do projeto
-├── 🔑 Azure Key Vault         → Guarda senhas e segredos com segurança
-├── 👤 Microsoft Entra ID      → Gerencia identidade e autenticação (antigo Azure AD)
-└── 🌐 Virtual Network         → Isola sua API da internet pública (opcional, recomendado)
-```
+Foi desenvolvido como projeto de portfólio com foco em:
+- Segurança com autenticação JWT e controle de acesso por roles
+- Boas práticas de API REST (idempotência, rate limiting, tratamento de erros)
+- Integração com serviços Azure (planejado para as próximas fases)
 
 ---
 
-## 🚀 Passo a Passo: Criando o Azure API Management
+## 🚦 Status do Projeto
 
-### Passo 1 — Acesse o Portal Azure e crie o recurso
-
-1. Faça login em [portal.azure.com](https://portal.azure.com)
-2. No menu superior, clique em **"Criar um recurso"**
-3. Na categoria **Integração**, selecione **"API Management"**
-
-![Tela de criação de recurso no Azure Portal](https://learn.microsoft.com/en-us/azure/api-management/media/get-started-create-service-instance/create-resource-page.png)
-*📷 Tela de criação de recurso — clique em "API Management" dentro da categoria Integração*
+| Fase | Descrição | Status |
+|---|---|---|
+| Fase 1 | Desenvolvimento local completo | ✅ Concluída |
+| Fase 2 | Migração para Microsoft Entra ID | 🔜 Planejada |
+| Fase 3 | Deploy na Azure | 🔜 Planejada |
 
 ---
 
-### Passo 2 — Preencha as configurações básicas
+## 🛠️ Tecnologias
 
-Na aba **"Básico"**, preencha os campos conforme a tabela:
-
-| Campo | Valor de Exemplo | O que significa |
-|-------|-----------------|-----------------|
-| Assinatura | Sua assinatura ativa | A conta que será cobrada pelos recursos |
-| Grupo de recursos | `rg-pagamentos-seguros` | Uma "pasta" que agrupa recursos relacionados |
-| Região | `Brazil South` | Escolha a região mais próxima dos seus usuários |
-| Nome do serviço | `pagamentos-seguros-apim` | Nome único global (vai aparecer na URL pública) |
-| Organização | `Empresa Pagamentos Seguros Ltda` | Nome exibido no portal do desenvolvedor |
-| Email administrador | `admin@sua-empresa.com` | Recebe alertas e notificações do serviço |
-| **Tier (Camada)** | `Developer` para testes | Veja a tabela de tiers abaixo ↓ |
-
-> ⚠️ **Sobre o Tier:** Para aprender e testar, use o **Developer**. Para uma API real de pagamentos em produção, use **Basic** ou **Standard**.
-
-| Tier | Ideal para | Observação |
-|------|-----------|------------|
-| Developer | Aprendizado e testes | Não tem SLA — não use em produção |
-| Basic | Projetos pequenos em produção | Tem SLA de 99,9% |
-| Standard | Empresas com mais tráfego | Recursos avançados de cache |
-| Premium | Grandes corporações | Multi-região e Virtual Network |
-
-Clique em **"Revisar + criar"** → **"Criar"**
-
-> ⏳ **Atenção:** A criação do APIM pode levar entre **20 a 45 minutos**. É normal! Aproveite para ler os próximos passos enquanto aguarda.
+| Tecnologia | Versão | Uso |
+|---|---|---|
+| Java | 21 | Linguagem principal |
+| Spring Boot | 4.0.6 | Framework principal |
+| Spring Security | — | Autenticação e autorização |
+| Spring Data JPA | — | Acesso ao banco de dados |
+| PostgreSQL | 16 | Banco de dados |
+| JJWT | 0.12.5 | Geração e validação de tokens JWT |
+| Bucket4j | 8.10.1 | Rate limiting |
+| Lombok | — | Redução de boilerplate |
+| Docker | — | Banco local em container |
+| JUnit 5 + Mockito | — | Testes unitários e de controller |
+| H2 | — | Banco em memória para testes |
 
 ---
 
-### Passo 3 — Acesse sua instância criada
+## ⚙️ Como Instalar e Rodar
 
-Após a implantação ser concluída:
+### Pré-requisitos
 
-1. Clique em **"Ir para o recurso"** ou busque por `pagamentos-seguros-apim` na barra de pesquisa do Portal
-2. Você verá o painel principal (dashboard) do seu APIM
+- Java 21+
+- Maven (ou usar o `mvnw` incluído)
+- Docker Desktop
 
-![Dashboard principal do Azure API Management](https://learn.microsoft.com/en-us/azure/api-management/media/api-management-howto-use-azure-monitor/apim-monitor-metrics-1.png)
-*📷 Dashboard do APIM — aqui você gerencia APIs, monitora tráfego e configura toda a segurança*
+### 1. Clone o repositório
 
-O painel exibe em tempo real:
-- 📊 Quantidade total de requisições recebidas
-- ❌ Erros e falhas nas chamadas
-- ⚡ Latência média das respostas
-
----
-
-### Passo 4 — Registrando sua API de Pagamentos
-
-Agora vamos cadastrar sua API dentro do APIM para que ele passe a gerenciá-la:
-
-1. No menu lateral esquerdo, clique em **"APIs"**
-2. Clique em **"+ Adicionar API"**
-3. Escolha uma das opções de importação:
-
-| Opção | Use quando... |
-|-------|--------------|
-| **OpenAPI / Swagger** | Sua API já tem um arquivo de documentação `.json` ou `.yaml` |
-| **HTTP** | Quer configurar as rotas manualmente |
-| **Azure Function App** | Seu backend usa Azure Functions |
-
-> 💡 **O que é OpenAPI/Swagger?** É um arquivo padrão da indústria que descreve todas as rotas, parâmetros e respostas da sua API. A maioria dos frameworks (Spring, .NET, FastAPI, etc.) consegue gerar esse arquivo automaticamente.
-
----
-
-### Passo 5 — Criando um Produto (controle de acesso)
-
-**Produtos** no APIM são agrupadores de APIs que controlam o acesso. Pense neles como "planos de assinatura" — você decide quem pode usar e com quais limites.
-
-1. Vá em **"Produtos"** → **"+ Adicionar"**
-2. Configure:
-   - **Nome:** `Pagamentos Premium`
-   - ☑️ **Requer assinatura** — usuários precisam de uma chave de acesso (subscription key)
-   - ☑️ **Requer aprovação** — você aprova manualmente cada novo acesso
-
-![Configuração de Produtos no Azure API Management](https://www.thinktecture.com/storage/2022/02/azure-api-management-apim-products-768x483.png)
-*📷 Tela de produtos — aqui você define quem pode acessar sua API e quais restrições se aplicam*
-
----
-
-### Passo 6 — Aplicando Políticas de Segurança
-
-**Políticas** são regras executadas automaticamente em cada requisição que passa pelo APIM. São o coração da segurança do serviço.
-
-![Diagrama de escopos de políticas no Azure API Management](https://learn.microsoft.com/en-us/azure/api-management/media/api-management-howto-policies/policy-scopes.png)
-*📷 As políticas podem ser aplicadas em 4 níveis: Global (todas as APIs), Produto, API específica ou Operação individual*
-
-As políticas mais importantes para uma API de pagamentos:
-
-```xml
-<!-- Exemplo de política com Rate Limiting e validação JWT -->
-<policies>
-  <inbound>
-
-    <!-- 🚦 Limitar a 100 chamadas por minuto por IP -->
-    <rate-limit-by-key calls="100" renewal-period="60"
-      counter-key="@(context.Request.IpAddress)" />
-
-    <!-- 🌍 Bloquear IPs suspeitos específicos -->
-    <ip-filter action="forbid">
-      <address>203.0.113.0</address>
-    </ip-filter>
-
-    <!-- 🔐 Validar token JWT (OAuth 2.0) em toda requisição -->
-    <validate-jwt header-name="Authorization" failed-validation-httpcode="401">
-      <openid-config url="https://login.microsoftonline.com/{seu-tenant-id}/.well-known/openid-configuration" />
-      <required-claims>
-        <claim name="aud">
-          <value>seu-client-id-aqui</value>
-        </claim>
-      </required-claims>
-    </validate-jwt>
-
-  </inbound>
-</policies>
+```bash
+git clone https://github.com/AllanGiaretta26/api-pagamentos.git
+cd api-pagamentos
 ```
 
-| Política | O que faz na prática |
-|----------|---------------------|
-| `rate-limit-by-key` | Bloqueia automaticamente quem faz requisições em excesso |
-| `ip-filter` | Permite ou bloqueia origens específicas |
-| `validate-jwt` | Rejeita qualquer chamada sem token válido |
-| `check-header` | Garante que cabeçalhos obrigatórios estejam presentes |
+### 2. Configure o arquivo de propriedades
 
----
+Copie o arquivo de exemplo e preencha com suas configurações:
 
-### Passo 7 — Configurando Autenticação OAuth 2.0
-
-OAuth 2.0 é o padrão de autenticação mais seguro e amplamente adotado para APIs financeiras. Em vez de usar senhas fixas, ele usa **tokens temporários** que expiram automaticamente.
-
-![Fluxo OAuth 2.0 com Azure API Management e Entra ID](https://learn.microsoft.com/en-us/azure/api-management/media/authentication-authorization-overview/oauth-token-backend.png)
-*📷 Fluxo completo: o usuário se autentica no Entra ID, recebe um token temporário e usa esse token para chamar a API através do APIM*
-
-**Como funciona o fluxo, passo a passo:**
-
-```
-1. 👤 Usuário faz login
-         │
-         ▼
-2. 🏢 Microsoft Entra ID verifica a identidade
-         │
-         ▼
-3. 🎫 Usuário recebe um TOKEN JWT (válido por tempo limitado)
-         │
-         ▼
-4. 📨 Usuário envia requisição com o token no cabeçalho:
-       Authorization: Bearer eyJhbGciOiJSUzI1NiJ9...
-         │
-         ▼
-5. 🛡️ APIM valida o token automaticamente
-         │
-    ┌────┴────┐
-    ✅ Válido  ❌ Inválido
-    │          │
-    ▼          ▼
-Requisição  Retorna erro
-chega ao    401 Unauthorized
-backend
+```bash
+cp src/main/resources/application-example.yaml src/main/resources/application.yaml
 ```
 
-**Para configurar:**
-1. Crie um **App Registration** no [Microsoft Entra ID](https://entra.microsoft.com)
-2. No APIM → **"OAuth 2.0 + OpenID Connect"** → **"+ Adicionar"**
-3. Configure os flows: `Authorization Code` e `Client Credentials`
-4. Aplique a política `validate-jwt` nas operações sensíveis
+Edite o `application.yaml` com suas credenciais:
 
----
+```yaml
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/pagamentos_db
+    username: seu_usuario
+    password: sua_senha
 
-## 🔒 Boas Práticas de Segurança
-
-### Nunca faça isso ❌
-```
-❌ Armazenar senhas e chaves diretamente no código
-❌ Deixar a API sem rate limiting ativo
-❌ Usar o Tier Developer em produção real com dados reais
-❌ Ignorar os logs e não configurar alertas
-❌ Expor o backend diretamente sem o APIM como intermediário
+app:
+  jwt:
+    secret: "sua_chave_secreta_aqui"
+    expiration-ms: 86400000
 ```
 
-### Sempre faça isso ✅
+### 3. Suba o banco de dados
+
+```bash
+docker run --name pagamentos-db \
+  -e POSTGRES_DB=pagamentos_db \
+  -e POSTGRES_USER=postgres \
+  -e POSTGRES_PASSWORD=postgres \
+  -p 5432:5432 -d postgres:16
 ```
-✅ Usar Azure Key Vault para guardar todos os segredos
-✅ Ativar Virtual Network para isolar o APIM da internet pública
-✅ Configurar alertas automáticos no Azure Monitor
-✅ Usar versões de API para não quebrar integrações existentes
-✅ Separar ambientes: Dev / Staging / Produção
+
+> Nas próximas vezes, basta rodar `docker start pagamentos-db`
+
+### 4. Rode a aplicação
+
+```bash
+./mvnw spring-boot:run
 ```
 
-### Resumo de boas práticas por área
+A API estará disponível em: `http://localhost:8080`
 
-| Área | Recomendação | Por que é importante |
-|------|-------------|----------------------|
-| 🌐 Rede | Virtual Network + Private Endpoint | Evita que a API fique exposta publicamente |
-| 🔐 Autenticação | OAuth 2.0 + JWT com validate-jwt | Elimina o uso de chaves fixas e estáticas |
-| 🔑 Segredos | Azure Key Vault + Named Values no APIM | Permite rotação automática de credenciais |
-| 🚦 Proteção | Rate limiting + IP filtering + WAF | Previne abusos, DDoS e ataques de força bruta |
-| 📊 Monitoramento | Azure Monitor + Application Insights | Detecta anomalias e fraudes rapidamente |
-| 📌 Versionamento | Revisões e versões de API | Permite atualizações sem impacto nos clientes |
-| 🏗️ Ambientes | Instâncias separadas por ambiente | Isola riscos entre Dev, Staging e Produção |
-| 💾 Backup | Exportar configurações periodicamente | Garante recuperação rápida em caso de falha |
+### 5. Rode os testes
+
+```bash
+./mvnw test
+```
+
+> Os testes usam banco H2 em memória — não precisam do Docker.
 
 ---
 
-## 📊 Monitorando sua API
+## 📡 Endpoints da API
 
-Após configurar tudo, acompanhe a saúde da sua API:
+### Autenticação
 
-1. No painel do APIM, vá em **"Monitoramento"** → **"Métricas"**
-2. Acompanhe em tempo real:
+| Método | Rota | Descrição | Auth |
+|---|---|---|---|
+| `POST` | `/auth/register` | Registra um novo lojista | ❌ |
+| `POST` | `/auth/login` | Realiza login e retorna token JWT | ❌ |
 
-| Métrica | O que indica |
-|---------|-------------|
-| **Requests** | Total de chamadas recebidas |
-| **Failed Requests** | Erros e falhas — investigue se subir |
-| **Gateway Capacity** | Uso de capacidade do serviço |
-| **Latency** | Tempo médio de resposta para os clientes |
+**Exemplo de registro:**
+```json
+POST /auth/register
+{
+  "username": "lojista1",
+  "password": "senha123",
+  "email": "lojista1@email.com",
+  "role": "MERCHANT"
+}
+```
 
-> 💡 **Dica essencial:** Configure **alertas automáticos por e-mail** para ser notificado quando a taxa de erros ultrapassar 5%. Para APIs de pagamento, cada erro pode significar uma transação perdida!
+**Exemplo de login:**
+```json
+POST /auth/login
+{
+  "username": "lojista1",
+  "password": "senha123"
+}
+```
+
+**Resposta:**
+```json
+{
+  "token": "eyJhbGciOiJIUzM4NCJ9...",
+  "type": "Bearer",
+  "username": "lojista1",
+  "role": "MERCHANT"
+}
+```
+
+### Pagamentos
+
+> Todos os endpoints abaixo exigem o header: `Authorization: Bearer {token}`
+
+| Método | Rota | Descrição |
+|---|---|---|
+| `POST` | `/payments` | Cria um novo pagamento |
+| `GET` | `/payments` | Lista pagamentos do lojista autenticado |
+| `GET` | `/payments/{id}` | Consulta um pagamento pelo ID |
+| `POST` | `/payments/{id}/cancel` | Cancela um pagamento pendente |
+| `POST` | `/payments/{id}/refund` | Estorna um pagamento aprovado |
+
+**Exemplo de criação de pagamento:**
+```json
+POST /payments
+Authorization: Bearer {token}
+Idempotency-Key: pedido-001  ← opcional, evita cobranças duplicadas
+
+{
+  "amount": 150.00,
+  "paymentMethod": "PIX",
+  "description": "Pedido #001",
+  "callbackUrl": "https://minha-loja.com/webhook"
+}
+```
+
+**Resposta:**
+```json
+{
+  "id": "6728b079-66e8-4080-a1c0-6bb1d2967bd5",
+  "merchantId": "lojista1",
+  "amount": 150.00,
+  "currency": "BRL",
+  "paymentMethod": "PIX",
+  "status": "APPROVED",
+  "description": "Pedido #001",
+  "createdAt": "2026-05-02T13:20:48",
+  "processedAt": "2026-05-02T13:20:48"
+}
+```
+
+### Status de pagamento
+
+| Status | Descrição |
+|---|---|
+| `PENDING` | Aguardando processamento |
+| `PROCESSING` | Em processamento |
+| `APPROVED` | Aprovado |
+| `FAILED` | Recusado |
+| `CANCELLED` | Cancelado |
+| `REFUNDED` | Estornado |
+
+### Métodos de pagamento
+
+| Valor | Descrição |
+|---|---|
+| `PIX` | Transferência via PIX (simulado) |
+| `CREDIT_CARD` | Cartão de crédito (simulado) |
+| `DEBIT_CARD` | Cartão de débito (simulado) |
 
 ---
 
-## 🗺️ Dados fictícios usados neste guia
+## 🔒 Autenticação e Roles
 
-> ⚠️ **Atenção:** Os dados abaixo são **apenas para fins didáticos**. Nunca os utilize em produção!
+A API usa **JWT (JSON Web Token)** para autenticação. Envie o token no header de todas as requisições protegidas:
 
-| Campo | Valor de Exemplo |
-|-------|-----------------|
-| Nome da instância APIM | `pagamentos-seguros-apim` |
-| Grupo de recursos | `rg-pagamentos-seguros` |
-| Organização | `Empresa Pagamentos Seguros Ltda` |
-| Email admin | `admin@empresa-ficticia.com` |
-| Chave de assinatura | `abc123-fake-key-456def7890` |
-| Client ID OAuth | `client-id-fake-789ghi-jkl012` |
-| Segredo no Key Vault | `my-fake-secret-value-2026` |
+```
+Authorization: Bearer eyJhbGciOiJIUzM4NCJ9...
+```
 
----
-
-## 🗺️ Próximos Passos
-
-Agora que você configurou o básico, continue evoluindo o projeto:
-
-- [ ] 📥 Importar uma API de exemplo (mock estilo Stripe) para testar as políticas
-- [ ] 🤖 Configurar CI/CD com Azure DevOps ou GitHub Actions para automatizar deploys
-- [ ] 🖥️ Personalizar o **Developer Portal** para os consumidores da sua API
-- [ ] 🛡️ Integrar com **Azure Front Door + WAF** para uma camada extra de proteção
-- [ ] 📈 Criar dashboards personalizados no **Azure Monitor**
+| Role | Permissões |
+|---|---|
+| `MERCHANT` | Cria e consulta seus próprios pagamentos |
+| `ADMIN` | Acesso total |
+| `READ_ONLY` | Somente leitura |
 
 ---
 
-## 📚 Recursos para aprender mais
+## 🔁 Idempotência
 
-- 📖 [Documentação oficial do Azure API Management](https://learn.microsoft.com/pt-br/azure/api-management/)
-- 📋 [Biblioteca completa de políticas de segurança](https://learn.microsoft.com/pt-br/azure/api-management/policies/)
-- 🎓 [Tutorial: Proteger APIs com OAuth 2.0 e Entra ID](https://learn.microsoft.com/pt-br/azure/api-management/api-management-howto-protect-backend-with-aad)
-- 💰 [Calculadora de preços do Azure](https://azure.microsoft.com/pt-br/pricing/calculator/)
+Para evitar cobranças duplicadas, envie o header `Idempotency-Key` nas requisições de criação de pagamento. Requisições com a mesma chave retornam o resultado original sem reprocessar.
 
----
-
-## 👤 Autor
-
-Desenvolvido por **Allan Giaretta**
+```
+Idempotency-Key: pedido-unico-001
+```
 
 ---
 
-*⭐ Se este projeto foi útil para você, deixe uma estrela no repositório!*
+## 🔔 Webhooks
+
+Quando um pagamento é processado, a API envia um `POST` para o `callbackUrl` informado com os dados do pagamento. A requisição é assinada com **HMAC-SHA256** no header:
+
+```
+X-Webhook-Signature: sha256=4383cd6fe351d6c6...
+```
+
+---
+
+## ⚡ Rate Limiting
+
+A API limita **60 requisições por minuto** por IP. Ao exceder o limite, a API retorna:
+
+```json
+HTTP 429 Too Many Requests
+{
+  "status": 429,
+  "error": "Too Many Requests",
+  "message": "Limite de requisições excedido. Tente novamente em 1 minuto."
+}
+```
+
+---
+
+## 🗂️ Variáveis de Ambiente
+
+| Variável | Descrição | Exemplo |
+|---|---|---|
+| `spring.datasource.url` | URL do banco de dados | `jdbc:postgresql://localhost:5432/pagamentos_db` |
+| `spring.datasource.username` | Usuário do banco | `postgres` |
+| `spring.datasource.password` | Senha do banco | `postgres` |
+| `app.jwt.secret` | Chave secreta para assinar tokens JWT | `MinhaChaveSecreta123` |
+| `app.jwt.expiration-ms` | Tempo de expiração do token em ms | `86400000` (24h) |
+
+> ⚠️ Nunca suba o `application.yaml` com credenciais reais para o repositório. Use o `application-example.yaml` como referência.
+
+---
+
+## 🧪 Testes
+
+O projeto conta com **19 testes automatizados**:
+
+| Classe | Tipo | Testes |
+|---|---|---|
+| `JwtUtilTest` | Unitário | 7 |
+| `PaymentServiceImplTest` | Unitário | 7 |
+| `AuthControllerTest` | Controller | 4 |
+
+```bash
+# Rodar todos os testes
+./mvnw test
+
+# Rodar uma classe específica
+./mvnw test -Dtest="JwtUtilTest"
+```
+
+---
+
+## 📁 Estrutura do Projeto
+
+```
+src/main/java/com/pagamentos/api/
+├── config/          → Configuração do Spring Security
+├── controller/      → Endpoints REST
+├── dto/
+│   ├── request/     → Objetos de entrada da API
+│   └── response/    → Objetos de saída da API
+├── entity/          → Entidades JPA (tabelas do banco)
+├── exception/       → Tratamento global de erros
+├── filter/          → Filtros JWT e Rate Limiting
+├── repository/      → Acesso ao banco de dados
+├── security/        → (Fase 2 — Entra ID)
+├── service/         → Regras de negócio
+└── util/            → Utilitários (JwtUtil)
+```
+
+---
+
+## 📄 Licença
+
+Este projeto está sob a licença MIT. Veja o arquivo [LICENSE](LICENSE) para mais detalhes.
+
+---
+
+Desenvolvido por [Allan Giaretta](https://github.com/AllanGiaretta26).
