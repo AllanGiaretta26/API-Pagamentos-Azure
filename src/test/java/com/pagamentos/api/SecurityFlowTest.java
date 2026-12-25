@@ -251,6 +251,45 @@ class SecurityFlowTest {
         }
     }
 
+    // S-011
+    @Test
+    void contaDesativadaPerdeOAcessoComOTokenJaEmitido() throws Exception {
+        User a = usuario("a", UserRole.MERCHANT);
+        como(a, get("/payments")).andExpect(status().isOk());
+
+        a.setActive(false);
+        a = users.save(a);
+
+        como(a, get("/payments")).andExpect(status().isForbidden());
+        criar(a, null, CORPO).andExpect(status().isForbidden());
+        assertEquals(0, payments.count());
+    }
+
+    @Test
+    void trocaDeRoleValeComOTokenJaEmitido() throws Exception {
+        String rota = "/payments/" + pagamentoAprovado(usuario("a", UserRole.MERCHANT)).getId();
+        User adm = usuario("adm", UserRole.ADMIN);
+        String token = "Bearer " + jwtUtil.generateToken(adm);
+        mockMvc.perform(get(rota).header("Authorization", token)).andExpect(status().isOk());
+
+        adm.setRole(UserRole.MERCHANT);
+        users.save(adm);
+
+        mockMvc.perform(get(rota).header("Authorization", token)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void tokenDeContaApagadaNaoServeParaOutraComOMesmoNome() throws Exception {
+        User antigo = usuario("a", UserRole.MERCHANT);
+        users.delete(antigo);
+        como(antigo, get("/payments")).andExpect(status().isForbidden());
+
+        User novo = usuario("a", UserRole.MERCHANT);
+
+        como(antigo, get("/payments")).andExpect(status().isForbidden());
+        como(novo, get("/payments")).andExpect(status().isOk());
+    }
+
     // S-002
     @Test
     void segredoDeWebhookEPorLojistaERotacionavel() throws Exception {

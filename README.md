@@ -237,6 +237,8 @@ Authorization: Bearer eyJhbGciOiJIUzM4NCJ9...
 
 Pagamento de outro lojista responde `404`.
 
+A conta é conferida no banco a cada requisição: desativá-la (`active = false`) ou trocar a role vale na hora, mesmo para tokens já emitidos. Token inválido ou de conta sem acesso responde `403`.
+
 ---
 
 ## 🔁 Idempotência
@@ -361,13 +363,19 @@ server:
 
 ## 🧪 Testes
 
-O projeto conta com **19 testes automatizados**:
+Os testes automatizados, por classe:
 
-| Classe | Tipo | Testes |
+| Classe | Tipo | Cobre |
 |---|---|---|
-| `JwtUtilTest` | Unitário | 7 |
-| `PaymentServiceImplTest` | Unitário | 7 |
-| `AuthControllerTest` | Controller | 4 |
+| `SecurityFlowTest` | Aplicação inteira | Autorização, idempotência, estorno simultâneo, conta desativada |
+| `ErrorResponseTest` | Aplicação inteira | Respostas de erro e limites dos campos |
+| `ClientIpTest` | Servidor real | IP do cliente atrás de um proxy |
+| `AuthControllerTest` | Controller | Login e cadastro |
+| `RateLimitFilterTest` | Unitário | Limite de requisições |
+| `CallbackUrlPolicyTest` | Unitário | Destinos permitidos para webhook |
+| `WebhookDeliveryTest`, `WebhookServiceTest` | Servidor local | Entrega, corpo e assinatura do webhook |
+| `PaymentServiceImplTest` | Unitário | Regras de pagamento |
+| `JwtUtilTest` | Unitário | Tokens JWT |
 
 ```bash
 # Rodar todos os testes
