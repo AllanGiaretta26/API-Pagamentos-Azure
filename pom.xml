@@ -92,6 +92,12 @@
 			<version>8.10.1</version>
 		</dependency>
 
+		<!-- Cliente HTTP dos webhooks: permite validar o IP usado na conexão -->
+		<dependency>
+			<groupId>org.apache.httpcomponents.client5</groupId>
+			<artifactId>httpclient5</artifactId>
+		</dependency>
+
 		<!-- ===== TESTES (corrigidas) ===== -->
 
 		<!--

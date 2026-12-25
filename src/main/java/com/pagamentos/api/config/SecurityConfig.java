@@ -4,6 +4,7 @@ import com.pagamentos.api.filter.JwtFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -38,6 +39,9 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 // Endpoints públicos — qualquer um pode acessar sem token
                 .requestMatchers("/auth/**").permitAll()
+                // Operações de escrita: READ_ONLY não pode
+                .requestMatchers(HttpMethod.POST, "/payments", "/payments/**", "/webhook-secret")
+                    .hasAnyRole("MERCHANT", "ADMIN")
                 // Todo o resto exige autenticação
                 .anyRequest().authenticated()
             )

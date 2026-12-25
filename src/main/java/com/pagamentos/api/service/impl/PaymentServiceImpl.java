@@ -2,15 +2,19 @@ package com.pagamentos.api.service.impl;
 
 import com.pagamentos.api.entity.Payment;
 import com.pagamentos.api.entity.PaymentStatus;
+import com.pagamentos.api.exception.IdempotencyConflictException;
 import com.pagamentos.api.repository.PaymentRepository;
 import com.pagamentos.api.service.PaymentService;
 import com.pagamentos.api.service.WebhookService;
+import com.pagamentos.api.security.CallbackUrlPolicy;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -19,6 +23,7 @@ public class PaymentServiceImpl implements PaymentService {
 
     private final PaymentRepository paymentRepository;
     private final WebhookService webhookService;
+    private final CallbackUrlPolicy callbackUrlPolicy;
 
     @Override
     public Payment create(Payment payment) {
@@ -26,7 +31,8 @@ public class PaymentServiceImpl implements PaymentService {
         // Se sim, retorna o pagamento existente sem reprocessar
         if (payment.getIdempotencyKey() != null) {
             return paymentRepository
-                    .findByIdempotencyKey(payment.getIdempotencyKey())
+                    .findByMerchantIdAndIdempotencyKey(payment.getMerchantId(), payment.getIdempotencyKey())
+                    .map(existente -> repetir(existente, payment))
                     .orElseGet(() -> processPayment(payment));
         }
 
@@ -34,8 +40,10 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     @Override
-    public Payment findById(UUID id) {
-        return paymentRepository.findById(id)
+    public Payment findById(UUID id, String merchantId, boolean admin) {
+        // Pagamento alheio responde como inexistente, para não revelar que existe
+        return (admin ? paymentRepository.findById(id)
+                      : paymentRepository.findByIdAndMerchantId(id, merchantId))
                 .orElseThrow(() -> new RuntimeException("Pagamento não encontrado"));
     }
 
@@ -50,8 +58,8 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     @Override
-    public Payment cancel(UUID id) {
-        Payment payment = findById(id);
+    public Payment cancel(UUID id, String merchantId, boolean admin) {
+        Payment payment = findById(id, merchantId, admin);
 
         // Só pode cancelar pagamentos que ainda estão pendentes
         if (payment.getStatus() != PaymentStatus.PENDING) {
@@ -63,8 +71,8 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     @Override
-    public Payment refund(UUID id) {
-        Payment payment = findById(id);
+    public Payment refund(UUID id, String merchantId, boolean admin) {
+        Payment payment = findById(id, merchantId, admin);
 
         // Só pode estornar pagamentos aprovados
         if (payment.getStatus() != PaymentStatus.APPROVED) {
@@ -76,9 +84,27 @@ public class PaymentServiceImpl implements PaymentService {
         return paymentRepository.save(payment);
     }
 
+    // Mesma chave só devolve o pagamento original se o pedido for o mesmo
+    private Payment repetir(Payment existente, Payment pedido) {
+        boolean igual = existente.getAmount().compareTo(pedido.getAmount().setScale(2, RoundingMode.HALF_UP)) == 0
+                && existente.getPaymentMethod() == pedido.getPaymentMethod()
+                && Objects.equals(existente.getDescription(), pedido.getDescription())
+                && Objects.equals(existente.getCallbackUrl(), pedido.getCallbackUrl());
+
+        if (!igual) {
+            throw new IdempotencyConflictException();
+        }
+        return existente;
+    }
+
     // Método privado que simula o processamento do pagamento (mock)
     // Na vida real aqui chamaria uma API de banco ou operadora de cartão
     private Payment processPayment(Payment payment) {
+        // Recusa destino inválido antes de gravar qualquer coisa
+        if (payment.getCallbackUrl() != null && !payment.getCallbackUrl().isBlank()) {
+            callbackUrlPolicy.validar(payment.getCallbackUrl());
+        }
+
         payment.setStatus(PaymentStatus.PROCESSING);
         paymentRepository.save(payment);
 

@@ -2,6 +2,10 @@ package com.pagamentos.api.repository;
 
 import com.pagamentos.api.entity.User;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
@@ -19,4 +23,16 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     // SELECT COUNT(*) > 0 FROM users WHERE username = ?
     boolean existsByUsername(String username);
+
+    // Atualiza só a coluna do segredo
+    @Transactional
+    @Modifying
+    @Query("update User u set u.webhookSecret = :secret where u.username = :username")
+    int definirWebhookSecret(@Param("username") String username, @Param("secret") String secret);
+
+    // Preenche apenas se ainda não houver segredo
+    @Transactional
+    @Modifying
+    @Query("update User u set u.webhookSecret = :secret where u.username = :username and u.webhookSecret is null")
+    int preencherWebhookSecret(@Param("username") String username, @Param("secret") String secret);
 }

@@ -1,10 +1,12 @@
 package com.pagamentos.api.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import lombok.ToString;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
@@ -46,6 +48,12 @@ public class User {
     @Column(nullable = false)
     @Builder.Default
     private boolean active = true;
+
+    // Segredo HMAC dos webhooks deste lojista
+    @Column(length = 64)
+    @JsonIgnore
+    @ToString.Exclude
+    private String webhookSecret;
 
     @Column(updatable = false)
     private LocalDateTime createdAt;

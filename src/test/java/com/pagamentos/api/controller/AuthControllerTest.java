@@ -104,7 +104,6 @@ class AuthControllerTest {
         request.setUsername("novo_lojista");
         request.setPassword("senha123");
         request.setEmail("novo@email.com");
-        request.setRole(UserRole.MERCHANT);
 
         when(userService.register(any(User.class))).thenReturn(usuarioTeste);
 
@@ -120,7 +119,6 @@ class AuthControllerTest {
         request.setUsername("lojista");
         request.setPassword("senha123");
         request.setEmail("email-invalido");
-        request.setRole(UserRole.MERCHANT);
 
         mockMvc.perform(post("/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)

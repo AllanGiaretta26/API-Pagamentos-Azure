@@ -133,10 +133,11 @@ POST /auth/register
 {
   "username": "lojista1",
   "password": "senha123",
-  "email": "lojista1@email.com",
-  "role": "MERCHANT"
+  "email": "lojista1@email.com"
 }
 ```
+
+O cadastro público sempre cria um usuário `MERCHANT`. `ADMIN` e `READ_ONLY` são atribuídos por processo administrativo (direto no banco).
 
 **Exemplo de login:**
 ```json
@@ -229,15 +230,17 @@ Authorization: Bearer eyJhbGciOiJIUzM4NCJ9...
 
 | Role | Permissões |
 |---|---|
-| `MERCHANT` | Cria e consulta seus próprios pagamentos |
-| `ADMIN` | Acesso total |
-| `READ_ONLY` | Somente leitura |
+| `MERCHANT` | Cria, consulta, cancela e estorna apenas os próprios pagamentos |
+| `ADMIN` | Consulta, cancela e estorna pagamentos de qualquer lojista (por ID) |
+| `READ_ONLY` | Somente leitura dos próprios pagamentos |
+
+Pagamento de outro lojista responde `404`.
 
 ---
 
 ## 🔁 Idempotência
 
-Para evitar cobranças duplicadas, envie o header `Idempotency-Key` nas requisições de criação de pagamento. Requisições com a mesma chave retornam o resultado original sem reprocessar.
+Para evitar cobranças duplicadas, envie o header `Idempotency-Key` nas requisições de criação de pagamento. Requisições com a mesma chave retornam o resultado original sem reprocessar. A chave vale por lojista; repetir a chave com um corpo diferente responde `409`.
 
 ```
 Idempotency-Key: pedido-unico-001
@@ -247,10 +250,35 @@ Idempotency-Key: pedido-unico-001
 
 ## 🔔 Webhooks
 
-Quando um pagamento é processado, a API envia um `POST` para o `callbackUrl` informado com os dados do pagamento. A requisição é assinada com **HMAC-SHA256** no header:
+Quando um pagamento é processado, a API envia um `POST` para o `callbackUrl` informado com os dados do pagamento. A requisição é assinada com **HMAC-SHA256** nos headers:
 
 ```
+X-Webhook-Timestamp: 1798156800
 X-Webhook-Signature: sha256=4383cd6fe351d6c6...
+```
+
+Cada lojista tem seu próprio segredo. Para obtê-lo (ou trocá-lo), chame `POST /webhook-secret` autenticado: a resposta é `{"secret": "..."}` e o segredo anterior deixa de valer.
+
+Para verificar: calcule o HMAC-SHA256 de `{timestamp}.{corpo recebido}` com o segredo (como texto UTF-8), compare com a assinatura em tempo constante e recuse timestamps com mais de 5 minutos.
+
+O `callbackUrl` precisa ser HTTPS e resolver para um endereço público; caso contrário a criação responde `400`. Redirects não são seguidos.
+
+### Atualizando um banco já existente
+
+O `ddl-auto: update` cria as colunas e restrições novas, mas **não remove** a antiga restrição que tornava a chave de idempotência única entre todos os lojistas. Remova-a manualmente:
+
+```sql
+-- descubra o nome: é a restrição UNIQUE só sobre idempotency_key
+SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint
+WHERE conrelid = 'payments'::regclass AND contype = 'u';
+
+ALTER TABLE payments DROP CONSTRAINT <nome>;
+```
+
+Revise também as contas com role diferente de `MERCHANT` e troque `app.jwt.secret`, o que invalida os tokens já emitidos:
+
+```sql
+SELECT username, role, created_at FROM users WHERE role <> 'MERCHANT';
 ```
 
 ---
