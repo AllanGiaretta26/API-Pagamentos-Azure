@@ -11,8 +11,8 @@ public interface PaymentService {
     // Cria um novo pagamento
     Payment create(Payment payment);
 
-    // Busca um pagamento pelo ID
-    Payment findById(UUID id);
+    // Busca um pagamento pelo ID. Só o dono o enxerga; ADMIN enxerga todos
+    Payment findById(UUID id, String merchantId, boolean admin);
 
     // Busca todos os pagamentos de um lojista
     List<Payment> findByMerchantId(String merchantId);
@@ -21,8 +21,8 @@ public interface PaymentService {
     List<Payment> findByMerchantIdAndStatus(String merchantId, PaymentStatus status);
 
     // Cancela um pagamento
-    Payment cancel(UUID id);
+    Payment cancel(UUID id, String merchantId, boolean admin);
 
     // Estorna um pagamento aprovado
-    Payment refund(UUID id);
+    Payment refund(UUID id, String merchantId, boolean admin);
 }

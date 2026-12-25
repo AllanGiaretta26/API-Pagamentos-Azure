@@ -8,6 +8,7 @@ import com.pagamentos.api.service.PaymentService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -47,8 +48,8 @@ public class PaymentController {
 
     // GET /payments/{id} — consulta um pagamento pelo ID
     @GetMapping("/{id}")
-    public ResponseEntity<PaymentResponse> findById(@PathVariable UUID id) {
-        Payment payment = paymentService.findById(id);
+    public ResponseEntity<PaymentResponse> findById(@PathVariable UUID id, Authentication auth) {
+        Payment payment = paymentService.findById(id, auth.getName(), isAdmin(auth));
         return ResponseEntity.ok(PaymentResponse.from(payment));
     }
 
@@ -72,15 +73,20 @@ public class PaymentController {
 
     // POST /payments/{id}/cancel — cancela um pagamento pendente
     @PostMapping("/{id}/cancel")
-    public ResponseEntity<PaymentResponse> cancel(@PathVariable UUID id) {
-        Payment payment = paymentService.cancel(id);
+    public ResponseEntity<PaymentResponse> cancel(@PathVariable UUID id, Authentication auth) {
+        Payment payment = paymentService.cancel(id, auth.getName(), isAdmin(auth));
         return ResponseEntity.ok(PaymentResponse.from(payment));
     }
 
     // POST /payments/{id}/refund — estorna um pagamento aprovado
     @PostMapping("/{id}/refund")
-    public ResponseEntity<PaymentResponse> refund(@PathVariable UUID id) {
-        Payment payment = paymentService.refund(id);
+    public ResponseEntity<PaymentResponse> refund(@PathVariable UUID id, Authentication auth) {
+        Payment payment = paymentService.refund(id, auth.getName(), isAdmin(auth));
         return ResponseEntity.ok(PaymentResponse.from(payment));
+    }
+
+    private boolean isAdmin(Authentication auth) {
+        return auth.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
     }
 }

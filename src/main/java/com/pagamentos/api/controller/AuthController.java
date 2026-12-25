@@ -4,6 +4,7 @@ import com.pagamentos.api.dto.request.LoginRequest;
 import com.pagamentos.api.dto.request.RegisterRequest;
 import com.pagamentos.api.dto.response.LoginResponse;
 import com.pagamentos.api.entity.User;
+import com.pagamentos.api.entity.UserRole;
 import com.pagamentos.api.service.UserService;
 import com.pagamentos.api.util.JwtUtil;
 import jakarta.validation.Valid;
@@ -70,7 +71,8 @@ public class AuthController {
                 .username(request.getUsername())
                 .password(request.getPassword())
                 .email(request.getEmail())
-                .role(request.getRole())
+                // Cadastro público sempre cria MERCHANT; outras roles só por processo administrativo
+                .role(UserRole.MERCHANT)
                 .build();
 
         userService.register(user);

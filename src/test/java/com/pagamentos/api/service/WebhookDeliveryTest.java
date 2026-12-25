@@ -1,0 +1,159 @@
+package com.pagamentos.api.service;
+
+import com.pagamentos.api.entity.Payment;
+import com.pagamentos.api.security.CallbackUrlPolicy;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.URI;
+import java.net.UnknownHostException;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+// Comportamento do cliente HTTP contra um servidor local.
+// A política de destino é afrouxada só aqui, para aceitar http em loopback.
+class WebhookDeliveryTest {
+
+    private static final InetAddress LOCAL = InetAddress.getLoopbackAddress();
+
+    private static final class PoliticaLocal extends CallbackUrlPolicy {
+        @Override
+        public URI validar(String url) {
+            return URI.create(url);
+        }
+
+        @Override
+        public InetAddress[] resolve(String host) throws UnknownHostException {
+            return new InetAddress[]{LOCAL};
+        }
+    }
+
+    private static WebhookService servico(Duration limite) {
+        WebhookSecretService secrets = mock(WebhookSecretService.class);
+        when(secrets.obter("a")).thenReturn("segredo");
+        return new WebhookService(secrets, new PoliticaLocal(), limite);
+    }
+
+    private static Payment pagamento(String url) {
+        return Payment.builder().merchantId("a").callbackUrl(url).build();
+    }
+
+    // Servidor que responde um byte por vez, sempre dentro do timeout de leitura
+    private static void gotejar(ServerSocket servidor, byte[] inicio) {
+        Thread.ofVirtual().start(() -> {
+            while (!servidor.isClosed()) {
+                try {
+                    Socket socket = servidor.accept();
+                    Thread.ofVirtual().start(() -> {
+                        try (socket; OutputStream saida = socket.getOutputStream()) {
+                            saida.write(inicio);
+                            for (int i = 0; i < 100; i++) {
+                                saida.write('a');
+                                saida.flush();
+                                Thread.sleep(200);
+                            }
+                        } catch (IOException | InterruptedException ignored) {
+                            // o cliente desistiu
+                        }
+                    });
+                } catch (IOException fim) {
+                    return;
+                }
+            }
+        });
+    }
+
+    // 3 tentativas de 1 s mais 3 s de espera: bem abaixo de 12 s
+    private static void terminaNoPrazo(String url) {
+        assertTimeoutPreemptively(Duration.ofSeconds(12),
+                () -> servico(Duration.ofSeconds(1)).enviar(pagamento(url)));
+    }
+
+    @Test
+    void respostaGotejadaRespeitaOPrazoDaTentativa() throws IOException {
+        try (ServerSocket servidor = new ServerSocket(0, 10, LOCAL)) {
+            gotejar(servidor, "HTTP/1.1 200 OK\r\nX-Lento: ".getBytes());
+            terminaNoPrazo("http://lento.test:" + servidor.getLocalPort() + "/x");
+        }
+    }
+
+    @Test
+    void handshakeTlsGotejadoRespeitaOPrazoDaTentativa() throws IOException {
+        try (ServerSocket servidor = new ServerSocket(0, 10, LOCAL)) {
+            // Cabeçalho de um registro TLS de 16 KB que nunca se completa
+            gotejar(servidor, new byte[]{0x16, 0x03, 0x03, 0x40, 0x00});
+            terminaNoPrazo("https://lento.test:" + servidor.getLocalPort() + "/x");
+        }
+    }
+
+    @Test
+    void cookieDeUmaEntregaNaoVaiParaAProxima() throws IOException {
+        List<String> cookies = new CopyOnWriteArrayList<>();
+        HttpServer servidor = HttpServer.create(new InetSocketAddress(LOCAL, 0), 0);
+        servidor.createContext("/x", troca -> {
+            cookies.add(String.valueOf(troca.getRequestHeaders().getFirst("Cookie")));
+            troca.getResponseHeaders().add("Set-Cookie", "sessao=1; Path=/");
+            troca.sendResponseHeaders(200, -1);
+            troca.close();
+        });
+        servidor.start();
+        try {
+            WebhookService servico = servico(Duration.ofSeconds(2));
+            String url = "http://loja.test:" + servidor.getAddress().getPort() + "/x";
+
+            servico.enviar(pagamento(url));
+            servico.enviar(pagamento(url));
+
+            assertEquals(List.of("null", "null"), cookies);
+        } finally {
+            servidor.stop(0);
+        }
+    }
+
+    // Destino lento de um pagamento não pode deixar os outros na fila do pool
+    @Test
+    void entregasSimultaneasNaoEsperamUmasPelasOutras() throws Exception {
+        int entregas = 30;
+        CountDownLatch conectadas = new CountDownLatch(entregas);
+        List<Socket> abertas = new ArrayList<>();
+        try (ServerSocket servidor = new ServerSocket(0, 100, LOCAL)) {
+            Thread.ofVirtual().start(() -> {
+                try {
+                    while (true) {
+                        abertas.add(servidor.accept());
+                        conectadas.countDown();
+                    }
+                } catch (IOException fim) {
+                    // servidor fechado ao fim do teste
+                }
+            });
+            WebhookService servico = servico(Duration.ofSeconds(8));
+            String url = "http://parado.test:" + servidor.getLocalPort() + "/x";
+            List<Thread> threads = new ArrayList<>();
+            for (int i = 0; i < entregas; i++) {
+                threads.add(Thread.ofVirtual().start(() -> servico.enviar(pagamento(url))));
+            }
+
+            boolean todas = conectadas.await(6, TimeUnit.SECONDS);
+            threads.forEach(Thread::interrupt);
+            for (Socket socket : abertas) {
+                socket.close();
+            }
+            assertTrue(todas, "conexões simultâneas: " + (entregas - conectadas.getCount()));
+        }
+    }
+}

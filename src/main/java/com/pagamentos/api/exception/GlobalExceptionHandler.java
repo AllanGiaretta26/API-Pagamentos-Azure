@@ -33,6 +33,25 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(status).body(error);
     }
 
+    @ExceptionHandler(IdempotencyConflictException.class)
+    public ResponseEntity<ErrorResponse> handleIdempotencyConflict(IdempotencyConflictException ex) {
+        return resposta(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    @ExceptionHandler(InvalidCallbackUrlException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidCallbackUrl(InvalidCallbackUrlException ex) {
+        return resposta(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
+    private ResponseEntity<ErrorResponse> resposta(HttpStatus status, String mensagem) {
+        return ResponseEntity.status(status).body(ErrorResponse.builder()
+                .status(status.value())
+                .error(status.getReasonPhrase())
+                .message(mensagem)
+                .timestamp(LocalDateTime.now())
+                .build());
+    }
+
     // Captura erros de validação (@NotBlank, @NotNull, @Email, etc.)
     // Quando o @Valid falha, o Spring lança essa exceção
     @ExceptionHandler(MethodArgumentNotValidException.class)

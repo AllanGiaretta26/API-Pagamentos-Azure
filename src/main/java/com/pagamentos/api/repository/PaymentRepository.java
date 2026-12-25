@@ -20,7 +20,10 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
     // SELECT * FROM payments WHERE merchant_id = ? AND status = ?
     List<Payment> findByMerchantIdAndStatus(String merchantId, PaymentStatus status);
 
+    // Busca um pagamento somente se pertencer ao lojista
+    Optional<Payment> findByIdAndMerchantId(UUID id, String merchantId);
+
     // Busca por chave de idempotência — usado para evitar cobranças duplicadas
-    // SELECT * FROM payments WHERE idempotency_key = ?
-    Optional<Payment> findByIdempotencyKey(String idempotencyKey);
+    // SELECT * FROM payments WHERE merchant_id = ? AND idempotency_key = ?
+    Optional<Payment> findByMerchantIdAndIdempotencyKey(String merchantId, String idempotencyKey);
 }

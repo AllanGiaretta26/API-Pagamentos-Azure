@@ -11,7 +11,8 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Entity
-@Table(name = "payments")
+@Table(name = "payments", uniqueConstraints = @UniqueConstraint(
+        name = "uk_payments_merchant_idempotency", columnNames = {"merchantId", "idempotencyKey"}))
 @Data
 @Builder
 @NoArgsConstructor
@@ -58,7 +59,7 @@ public class Payment {
 
     // Chave de idempotência — evita cobranças duplicadas
     // Se a mesma chave chegar duas vezes, retornamos o resultado da primeira
-    @Column(unique = true)
+    // A chave é única por lojista (ver uniqueConstraints acima)
     private String idempotencyKey;
 
     @Column(updatable = false)
