@@ -1,6 +1,6 @@
 # 💳 API Gateway de Pagamentos
 
-![Java](https://img.shields.io/badge/Java-21-orange)
+![Java](https://img.shields.io/badge/Java-25-orange)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.0.6-brightgreen)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue)
 ![JWT](https://img.shields.io/badge/Auth-JWT-yellow)
@@ -36,7 +36,7 @@ Foi desenvolvido como projeto de portfólio com foco em:
 
 | Tecnologia | Versão | Uso |
 |---|---|---|
-| Java | 21 | Linguagem principal |
+| Java | 25 | Linguagem principal |
 | Spring Boot | 4.0.6 | Framework principal |
 | Spring Security | — | Autenticação e autorização |
 | Spring Data JPA | — | Acesso ao banco de dados |
@@ -54,7 +54,7 @@ Foi desenvolvido como projeto de portfólio com foco em:
 
 ### Pré-requisitos
 
-- Java 21+
+- Java 25+
 - Maven (ou usar o `mvnw` incluído)
 - Docker Desktop
 

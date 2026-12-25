@@ -16,7 +16,7 @@
 	<description>Gateway de pagamentos simplificado</description>
 
 	<properties>
-		<java.version>21</java.version>
+		<java.version>25</java.version>
 		<!-- Versão do JJWT definida aqui para reutilizar nas 3 dependências abaixo -->
 		<jjwt.version>0.12.5</jjwt.version>
 	</properties>
