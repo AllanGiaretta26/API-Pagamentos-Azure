@@ -23,6 +23,13 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -158,6 +165,39 @@ class SecurityFlowTest {
         criar(a, "pedido-1", CORPO).andExpect(status().isCreated());
         criar(a, "pedido-1", "{\"amount\": 99.00, \"paymentMethod\": \"PIX\"}")
                 .andExpect(status().isConflict());
+    }
+
+    // S-007
+    @Test
+    void estornosSimultaneosSoUmVence() throws Exception {
+        User a = usuario("a", UserRole.MERCHANT);
+        User adm = usuario("adm", UserRole.ADMIN);
+        int pedidos = 8;
+
+        try (ExecutorService pool = Executors.newFixedThreadPool(pedidos)) {
+            for (int rodada = 0; rodada < 10; rodada++) {
+                String rota = "/payments/" + pagamentoAprovado(a).getId() + "/refund";
+                CountDownLatch largada = new CountDownLatch(1);
+
+                // Metade como lojista e metade como administrador: cada um usa uma consulta
+                List<Future<Integer>> respostas = new ArrayList<>();
+                for (int i = 0; i < pedidos; i++) {
+                    User quem = i % 2 == 0 ? a : adm;
+                    respostas.add(pool.submit(() -> {
+                        largada.await();
+                        return como(quem, post(rota)).andReturn().getResponse().getStatus();
+                    }));
+                }
+                largada.countDown();
+
+                List<Integer> status = new ArrayList<>();
+                for (Future<Integer> resposta : respostas) {
+                    status.add(resposta.get());
+                }
+                assertEquals(1, Collections.frequency(status, 200), "rodada " + rodada + ": " + status);
+                assertEquals(pedidos - 1, Collections.frequency(status, 422), "rodada " + rodada + ": " + status);
+            }
+        }
     }
 
     // S-002

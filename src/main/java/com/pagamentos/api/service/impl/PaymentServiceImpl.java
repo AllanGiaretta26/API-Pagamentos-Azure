@@ -10,6 +10,7 @@ import com.pagamentos.api.security.CallbackUrlPolicy;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
@@ -58,8 +59,9 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     @Override
+    @Transactional
     public Payment cancel(UUID id, String merchantId, boolean admin) {
-        Payment payment = findById(id, merchantId, admin);
+        Payment payment = buscarComTrava(id, merchantId, admin);
 
         // Só pode cancelar pagamentos que ainda estão pendentes
         if (payment.getStatus() != PaymentStatus.PENDING) {
@@ -71,8 +73,9 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     @Override
+    @Transactional
     public Payment refund(UUID id, String merchantId, boolean admin) {
-        Payment payment = findById(id, merchantId, admin);
+        Payment payment = buscarComTrava(id, merchantId, admin);
 
         // Só pode estornar pagamentos aprovados
         if (payment.getStatus() != PaymentStatus.APPROVED) {
@@ -82,6 +85,14 @@ public class PaymentServiceImpl implements PaymentService {
         payment.setStatus(PaymentStatus.REFUNDED);
         payment.setProcessedAt(LocalDateTime.now());
         return paymentRepository.save(payment);
+    }
+
+    // Trava o pagamento até o fim da transação: sem isso, dois pedidos
+    // simultâneos leem o mesmo status e os dois passam na conferência
+    private Payment buscarComTrava(UUID id, String merchantId, boolean admin) {
+        return (admin ? paymentRepository.findWithLockById(id)
+                      : paymentRepository.findWithLockByIdAndMerchantId(id, merchantId))
+                .orElseThrow(() -> new RuntimeException("Pagamento não encontrado"));
     }
 
     // Mesma chave só devolve o pagamento original se o pedido for o mesmo
