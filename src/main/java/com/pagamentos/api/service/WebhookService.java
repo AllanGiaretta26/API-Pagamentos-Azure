@@ -14,16 +14,22 @@ import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuil
 import org.apache.hc.core5.http.ContentType;
 import org.apache.hc.core5.http.io.entity.StringEntity;
 import org.apache.hc.core5.util.Timeout;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 
-import java.io.IOException;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 // @Slf4j do Lombok gera automaticamente um logger:
 // log.info(), log.error(), log.warn()...
@@ -44,15 +50,28 @@ public class WebhookService {
 
     private final WebhookSecretService secretService;
     private final CallbackUrlPolicy urlPolicy;
-    private final CloseableHttpClient client;
+    private final Duration limite;
 
+    // Interrompe a tentativa que passar do prazo total
+    private final ScheduledExecutorService relogio =
+            Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().factory());
+
+    @Autowired
     public WebhookService(WebhookSecretService secretService, CallbackUrlPolicy urlPolicy) {
+        this(secretService, urlPolicy, Duration.ofSeconds(TIMEOUT_SECONDS));
+    }
+
+    WebhookService(WebhookSecretService secretService, CallbackUrlPolicy urlPolicy, Duration limite) {
         this.secretService = secretService;
         this.urlPolicy = urlPolicy;
+        this.limite = limite;
+    }
 
-        Timeout timeout = Timeout.ofSeconds(TIMEOUT_SECONDS);
+    // Um cliente por entrega: nenhum lojista espera conexão nem recebe estado de outro
+    private CloseableHttpClient novoCliente() {
+        Timeout timeout = Timeout.of(limite);
         // Sem redirect (poderia apontar para a rede interna) e com o DNS validado
-        this.client = HttpClients.custom()
+        return HttpClients.custom()
                 .setConnectionManager(PoolingHttpClientConnectionManagerBuilder.create()
                         .setDnsResolver(urlPolicy)
                         .setDefaultConnectionConfig(ConnectionConfig.custom()
@@ -65,12 +84,13 @@ public class WebhookService {
                         .build())
                 .disableRedirectHandling()
                 .disableAutomaticRetries()
+                .disableCookieManagement()
                 .build();
     }
 
     @PreDestroy
-    void fechar() throws IOException {
-        client.close();
+    void fechar() {
+        relogio.shutdownNow();
     }
 
     // Método principal — chama quando um pagamento muda de status
@@ -102,14 +122,24 @@ public class WebhookService {
     // Tenta enviar o webhook até MAX_RETRIES vezes
     private void enviarComRetry(URI url, String payload, String timestamp, String assinatura) {
         for (int tentativa = 1; tentativa <= MAX_RETRIES; tentativa++) {
-            try {
+            AtomicInteger recebido = new AtomicInteger();
+            ScheduledFuture<?> prazo = null;
+            try (CloseableHttpClient client = novoCliente()) {
                 HttpPost request = new HttpPost(url);
                 // Enviamos a assinatura no header para o lojista verificar
                 request.setHeader("X-Webhook-Timestamp", timestamp);
                 request.setHeader("X-Webhook-Signature", "sha256=" + assinatura);
                 request.setEntity(new StringEntity(payload, ContentType.APPLICATION_JSON));
 
-                int status = client.execute(request, response -> response.getCode());
+                prazo = relogio.schedule(() -> {
+                    request.cancel();
+                }, limite.toMillis(), TimeUnit.MILLISECONDS);
+
+                client.execute(request, response -> {
+                    recebido.set(response.getCode());
+                    return null;
+                });
+                int status = recebido.get();
 
                 if (status >= 200 && status < 300) {
                     log.info("Webhook enviado com sucesso para {} (tentativa {})", url, tentativa);
@@ -119,8 +149,16 @@ public class WebhookService {
                 log.warn("Webhook retornou status {} para {} (tentativa {})", status, url, tentativa);
 
             } catch (Exception e) {
+                // Status 2xx já recebido: o lojista tem o aviso, não reenviar
+                if (recebido.get() >= 200 && recebido.get() < 300) {
+                    return;
+                }
                 log.error("Falha na tentativa {} de enviar webhook para {}: {}",
                         tentativa, url, e.getMessage());
+            } finally {
+                if (prazo != null) {
+                    prazo.cancel(false);
+                }
             }
 
             // Espera antes de tentar novamente (backoff simples)
