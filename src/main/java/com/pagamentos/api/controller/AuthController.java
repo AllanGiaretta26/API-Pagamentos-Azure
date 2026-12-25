@@ -4,17 +4,21 @@ import com.pagamentos.api.dto.request.LoginRequest;
 import com.pagamentos.api.dto.request.RegisterRequest;
 import com.pagamentos.api.dto.response.LoginResponse;
 import com.pagamentos.api.entity.User;
+import com.pagamentos.api.exception.ApiException;
 import com.pagamentos.api.entity.UserRole;
 import com.pagamentos.api.service.UserService;
 import com.pagamentos.api.util.JwtUtil;
 import jakarta.validation.Valid;
-import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Optional;
+import java.util.UUID;
 
 // @RestController = combina @Controller + @ResponseBody
 // Diz ao Spring que essa classe expõe endpoints REST
@@ -24,12 +28,21 @@ import org.springframework.web.bind.annotation.RestController;
 // @RequestMapping define o prefixo dos endpoints dessa classe
 // Todos os endpoints aqui ficam em /auth/*
 @RequestMapping("/auth")
-@RequiredArgsConstructor
 public class AuthController {
 
     private final UserService userService;
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
+
+    // Hash de uma senha qualquer, para comparar quando o usuário não existe
+    private final String hashSemDono;
+
+    public AuthController(UserService userService, PasswordEncoder passwordEncoder, JwtUtil jwtUtil) {
+        this.userService = userService;
+        this.passwordEncoder = passwordEncoder;
+        this.jwtUtil = jwtUtil;
+        this.hashSemDono = passwordEncoder.encode(UUID.randomUUID().toString());
+    }
 
     // POST /auth/login
     // @Valid ativa as validações do LoginRequest (@NotBlank etc.)
@@ -37,17 +50,21 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
         // Busca o usuário pelo username
-        User user = userService.findByUsername(request.getUsername());
+        Optional<User> encontrado = userService.findByUsername(request.getUsername());
 
         // Verifica se a senha enviada bate com o hash guardado no banco
         // O BCrypt compara hashes — não dá pra "descriptografar" a senha
-        if (!passwordEncoder.matches(request.getPassword(), user.getPassword())) {
-            throw new RuntimeException("Credenciais inválidas");
+        // Sem usuário, compara mesmo assim: nem a resposta nem o tempo revelam quem tem conta
+        boolean senhaCerta = passwordEncoder.matches(request.getPassword(),
+                encontrado.map(User::getPassword).orElse(hashSemDono));
+        if (encontrado.isEmpty() || !senhaCerta) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "Credenciais inválidas");
         }
+        User user = encontrado.get();
 
         // Verifica se a conta está ativa
         if (!user.isActive()) {
-            throw new RuntimeException("Usuário desativado");
+            throw new ApiException(HttpStatus.FORBIDDEN, "Usuário desativado");
         }
 
         // Gera o token JWT

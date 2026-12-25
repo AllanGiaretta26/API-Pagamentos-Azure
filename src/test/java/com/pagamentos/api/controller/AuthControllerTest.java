@@ -18,6 +18,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -73,7 +74,7 @@ class AuthControllerTest {
         request.setUsername("lojista1");
         request.setPassword("senha123");
 
-        when(userService.findByUsername("lojista1")).thenReturn(usuarioTeste);
+        when(userService.findByUsername("lojista1")).thenReturn(Optional.of(usuarioTeste));
         when(passwordEncoder.matches("senha123", "hash_da_senha")).thenReturn(true);
         when(jwtUtil.generateToken(any(User.class))).thenReturn("token_fake");
 

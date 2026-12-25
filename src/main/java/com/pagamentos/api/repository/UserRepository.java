@@ -24,6 +24,8 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     // SELECT COUNT(*) > 0 FROM users WHERE username = ?
     boolean existsByUsername(String username);
 
+    boolean existsByEmail(String email);
+
     // Atualiza só a coluna do segredo
     @Transactional
     @Modifying

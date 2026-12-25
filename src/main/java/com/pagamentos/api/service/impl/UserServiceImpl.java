@@ -1,12 +1,15 @@
 package com.pagamentos.api.service.impl;
 
 import com.pagamentos.api.entity.User;
+import com.pagamentos.api.exception.ApiException;
 import com.pagamentos.api.repository.UserRepository;
 import com.pagamentos.api.service.UserService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import java.util.Optional;
 import java.util.UUID;
 
 // @Service diz ao Spring que essa classe é um componente de serviço
@@ -24,7 +27,10 @@ public class UserServiceImpl implements UserService {
     public User register(User user) {
         // Verifica se o username já está em uso
         if (userRepository.existsByUsername(user.getUsername())) {
-            throw new RuntimeException("Username já está em uso");
+            throw new ApiException(HttpStatus.CONFLICT, "Username já está em uso");
+        }
+        if (userRepository.existsByEmail(user.getEmail())) {
+            throw new ApiException(HttpStatus.CONFLICT, "Email já está em uso");
         }
 
         // NUNCA salva a senha em texto puro — sempre como hash BCrypt
@@ -35,14 +41,13 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public User findByUsername(String username) {
-        return userRepository.findByUsername(username)
-                .orElseThrow(() -> new RuntimeException("Usuário não encontrado"));
+    public Optional<User> findByUsername(String username) {
+        return userRepository.findByUsername(username);
     }
 
     @Override
     public User findById(UUID id) {
         return userRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Usuário não encontrado"));
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Usuário não encontrado"));
     }
 }

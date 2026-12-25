@@ -251,6 +251,80 @@ class SecurityFlowTest {
         }
     }
 
+    // S-008
+    @Test
+    void loginNaoRevelaSeOUsuarioExiste() throws Exception {
+        cadastrar("loja", "senha123", "loja@email.com").andExpect(status().isCreated());
+
+        entrar("loja", "senha123").andExpect(status().isOk());
+        entrar("loja", "outra-senha").andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Credenciais inválidas"));
+        entrar("ninguem", "outra-senha").andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Credenciais inválidas"));
+        // Acima do limite do BCrypt: é só uma senha errada
+        entrar("loja", "x".repeat(100)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void errosNaoExpoemOBancoNemOFramework() throws Exception {
+        User a = usuario("a", UserRole.MERCHANT);
+
+        semDetalheInterno(criar(a, "x".repeat(256), CORPO), 400);
+        semDetalheInterno(criar(a, null, pagamentoCom("description", "x".repeat(501))), 400);
+        semDetalheInterno(criar(a, null, pagamentoCom("callbackUrl", "https://8.8.8.8/" + "x".repeat(255))), 400);
+        semDetalheInterno(criar(a, null, "{\"amount\": 10.005, \"paymentMethod\": \"PIX\"}"), 400);
+        semDetalheInterno(criar(a, null, "{\"amount\": 1e20, \"paymentMethod\": \"PIX\"}"), 400);
+        semDetalheInterno(criar(a, null, "{\"amount\": 10, \"paymentMethod\": \"CHEQUE\"}"), 400);
+        semDetalheInterno(criar(a, null, "{"), 400);
+        assertEquals(0, payments.count());
+
+        semDetalheInterno(cadastrar("b", "senha123", "a@email.com"), 409);
+        semDetalheInterno(cadastrar("a", "senha123", "b@email.com"), 409);
+        semDetalheInterno(cadastrar("x".repeat(101), "senha123", "b@email.com"), 400);
+        assertEquals(1, users.count());
+
+        semDetalheInterno(como(a, get("/payments/nao-e-uuid")), 400);
+        semDetalheInterno(como(a, get("/payments?status=XYZ")), 400);
+        semDetalheInterno(como(a, get("/nao-existe")), 404);
+        semDetalheInterno(como(a, get("/webhook-secret")), 405);
+    }
+
+    @Test
+    void cadastrosSimultaneosSoUmVence() throws Exception {
+        List<Integer> status = aoMesmoTempo(4, i -> semDetalheInterno(
+                cadastrar("igual", "senha123", "igual@email.com"), null));
+
+        assertEquals(1, Collections.frequency(status, 201), status.toString());
+        assertEquals(3, Collections.frequency(status, 409), status.toString());
+    }
+
+    private ResultActions cadastrar(String nome, String senha, String email) throws Exception {
+        return mockMvc.perform(post("/auth/register").contentType(MediaType.APPLICATION_JSON).content(
+                "{\"username\":\"" + nome + "\",\"password\":\"" + senha + "\",\"email\":\"" + email + "\"}"));
+    }
+
+    private ResultActions entrar(String nome, String senha) throws Exception {
+        return mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON).content(
+                "{\"username\":\"" + nome + "\",\"password\":\"" + senha + "\"}"));
+    }
+
+    private static String pagamentoCom(String campo, String valor) {
+        return "{\"amount\": 10, \"paymentMethod\": \"PIX\", \"" + campo + "\": \"" + valor + "\"}";
+    }
+
+    // Confere o status (se informado) e que a mensagem não traz texto do banco nem de classe
+    private static int semDetalheInterno(ResultActions acao, Integer esperado) throws Exception {
+        MockHttpServletResponse resposta = acao.andReturn().getResponse();
+        String corpo = resposta.getContentAsString();
+        if (esperado != null) {
+            assertEquals(esperado, resposta.getStatus(), corpo);
+        }
+        for (String detalhe : new String[]{"SQL", "statement", "constraint", "java.", "com.pagamentos", "parse"}) {
+            assertFalse(corpo.contains(detalhe), corpo);
+        }
+        return resposta.getStatus();
+    }
+
     // S-002
     @Test
     void segredoDeWebhookEPorLojistaERotacionavel() throws Exception {

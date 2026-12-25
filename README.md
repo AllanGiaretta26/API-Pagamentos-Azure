@@ -148,6 +148,8 @@ POST /auth/login
 }
 ```
 
+Usuário inexistente e senha errada respondem o mesmo `401`.
+
 **Resposta:**
 ```json
 {

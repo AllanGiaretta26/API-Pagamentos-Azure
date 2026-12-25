@@ -1,11 +1,16 @@
 package com.pagamentos.api.exception;
 
 import com.pagamentos.api.dto.response.ErrorResponse;
+import lombok.extern.slf4j.Slf4j;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -13,39 +18,31 @@ import java.util.List;
 // @RestControllerAdvice = intercepta exceções de todos os controllers
 // É como um "filtro global de erros" — qualquer exceção não tratada
 // cai aqui antes de chegar ao cliente
+@Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    // Captura RuntimeException — nosso "Pagamento não encontrado", etc.
-    @ExceptionHandler(RuntimeException.class)
-    public ResponseEntity<ErrorResponse> handleRuntimeException(RuntimeException ex) {
-
-        // Determina o status HTTP baseado na mensagem
-        HttpStatus status = resolveStatus(ex.getMessage());
-
-        ErrorResponse error = ErrorResponse.builder()
-                .status(status.value())
-                .error(status.getReasonPhrase())
-                .message(ex.getMessage())
-                .timestamp(LocalDateTime.now())
-                .build();
-
-        return ResponseEntity.status(status).body(error);
+    // Erros previstos: cada um traz o próprio status e uma mensagem feita para o cliente
+    @ExceptionHandler(ApiException.class)
+    public ResponseEntity<ErrorResponse> handleApiException(ApiException ex) {
+        return resposta(ex.getStatus(), ex.getMessage());
     }
 
-    @ExceptionHandler(IdempotencyConflictException.class)
-    public ResponseEntity<ErrorResponse> handleIdempotencyConflict(IdempotencyConflictException ex) {
-        return resposta(HttpStatus.CONFLICT, ex.getMessage());
+    // JSON que não dá para ler ou parâmetro com o tipo errado
+    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
+    public ResponseEntity<ErrorResponse> handleRequisicaoIlegivel(Exception ex) {
+        return resposta(HttpStatus.BAD_REQUEST, "Requisição com formato ou valor não aceito");
     }
 
-    @ExceptionHandler(InvalidIdempotencyKeyException.class)
-    public ResponseEntity<ErrorResponse> handleInvalidIdempotencyKey(InvalidIdempotencyKeyException ex) {
-        return resposta(HttpStatus.BAD_REQUEST, ex.getMessage());
-    }
-
-    @ExceptionHandler(InvalidCallbackUrlException.class)
-    public ResponseEntity<ErrorResponse> handleInvalidCallbackUrl(InvalidCallbackUrlException ex) {
-        return resposta(HttpStatus.BAD_REQUEST, ex.getMessage());
+    // O banco recusou a gravação. O texto dele traz SQL e dados: não vai para o cliente nem para o log
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorResponse> handleBancoRecusou(DataIntegrityViolationException ex) {
+        if (ex.getCause() instanceof ConstraintViolationException restricao) {
+            log.warn("Gravação recusada pela restrição {}", restricao.getConstraintName());
+            return resposta(HttpStatus.CONFLICT, "Os dados enviados conflitam com um registro existente");
+        }
+        log.warn("Gravação recusada pelo banco: {}", ex.getClass().getSimpleName());
+        return resposta(HttpStatus.BAD_REQUEST, "Os dados enviados não foram aceitos");
     }
 
     private ResponseEntity<ErrorResponse> resposta(HttpStatus status, String mensagem) {
@@ -88,26 +85,15 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleGenericException(Exception ex) {
 
-        ErrorResponse error = ErrorResponse.builder()
-                .status(500)
-                .error("Internal Server Error")
-                .message("Ocorreu um erro interno. Tente novamente mais tarde.")
-                .timestamp(LocalDateTime.now())
-                .build();
+        // Erros do próprio Spring (rota inexistente, método não permitido...) já trazem o status
+        if (ex instanceof org.springframework.web.ErrorResponse doSpring) {
+            HttpStatus status = HttpStatus.valueOf(doSpring.getStatusCode().value());
+            return ResponseEntity.status(status).headers(doSpring.getHeaders())
+                    .body(resposta(status, status.getReasonPhrase()).getBody());
+        }
 
-        return ResponseEntity.internalServerError().body(error);
-    }
-
-    // Decide o status HTTP baseado na mensagem da exceção
-    private HttpStatus resolveStatus(String message) {
-        if (message == null) return HttpStatus.INTERNAL_SERVER_ERROR;
-
-        if (message.contains("não encontrado")) return HttpStatus.NOT_FOUND;
-        if (message.contains("já está em uso")) return HttpStatus.CONFLICT;
-        if (message.contains("inválid")) return HttpStatus.UNAUTHORIZED;
-        if (message.contains("desativado")) return HttpStatus.FORBIDDEN;
-        if (message.contains("apenas") || message.contains("Apenas")) return HttpStatus.valueOf(422);
-
-        return HttpStatus.BAD_REQUEST;
+        log.error("Erro não previsto", ex);
+        return resposta(HttpStatus.INTERNAL_SERVER_ERROR,
+                "Ocorreu um erro interno. Tente novamente mais tarde.");
     }
 }
