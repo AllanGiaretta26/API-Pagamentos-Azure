@@ -257,6 +257,8 @@ X-Webhook-Timestamp: 1798156800
 X-Webhook-Signature: sha256=4383cd6fe351d6c6...
 ```
 
+O envio acontece em segundo plano, então a resposta de `POST /payments` não espera o seu servidor, e o webhook pode chegar antes ou depois dela. São até 3 tentativas, de no máximo 5 segundos cada. As entregas ficam só em memória: ao desligar normalmente, a API termina as que estão em andamento, mas uma queda as perde. Na dúvida, consulte `GET /payments/{id}`.
+
 Cada lojista tem seu próprio segredo. Para obtê-lo (ou trocá-lo), chame `POST /webhook-secret` autenticado: a resposta é `{"secret": "..."}` e o segredo anterior deixa de valer.
 
 Para verificar: calcule o HMAC-SHA256 de `{timestamp}.{corpo recebido}` com o segredo (como texto UTF-8), compare com a assinatura em tempo constante e recuse timestamps com mais de 5 minutos.

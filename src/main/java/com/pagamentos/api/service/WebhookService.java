@@ -28,6 +28,8 @@ import java.util.HexFormat;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -48,6 +50,12 @@ public class WebhookService {
     private static final int TIMEOUT_SECONDS = 5;
     private static final int MAX_RETRIES = 3;
 
+    // Entregas ao mesmo tempo; acima disso, quem chamou faz a própria entrega
+    private static final int MAX_ENTREGAS = 200;
+
+    // Ao desligar: cobre as 3 tentativas de 5 s mais as esperas de 1 s e 2 s
+    private static final int ESPERA_AO_FECHAR_SEGUNDOS = 20;
+
     private final WebhookSecretService secretService;
     private final CallbackUrlPolicy urlPolicy;
     private final Duration limite;
@@ -55,6 +63,12 @@ public class WebhookService {
     // Interrompe a tentativa que passar do prazo total
     private final ScheduledExecutorService relogio =
             Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().factory());
+
+    // Sem fila: cada entrega tem sua thread, e um destino lento não atrasa os outros
+    private final ThreadPoolExecutor entregas = new ThreadPoolExecutor(
+            0, MAX_ENTREGAS, 30, TimeUnit.SECONDS, new SynchronousQueue<>(),
+            Thread.ofPlatform().daemon().name("webhook-", 0).factory(),
+            new ThreadPoolExecutor.CallerRunsPolicy());
 
     @Autowired
     public WebhookService(WebhookSecretService secretService, CallbackUrlPolicy urlPolicy) {
@@ -90,11 +104,27 @@ public class WebhookService {
 
     @PreDestroy
     void fechar() {
+        entregas.shutdown();
+        try {
+            if (!entregas.awaitTermination(ESPERA_AO_FECHAR_SEGUNDOS, TimeUnit.SECONDS)) {
+                log.error("Desligando com {} webhooks ainda em entrega", entregas.getActiveCount());
+                entregas.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            entregas.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
         relogio.shutdownNow();
     }
 
     // Método principal — chama quando um pagamento muda de status
+    // Entrega em segundo plano: a requisição não espera o servidor do lojista
     public void enviar(Payment payment) {
+        entregas.execute(() -> entregar(payment));
+    }
+
+    // Entrega completa, com as tentativas, na thread de quem chama
+    void entregar(Payment payment) {
         if (payment.getCallbackUrl() == null || payment.getCallbackUrl().isBlank()) {
             log.info("Pagamento {} sem callbackUrl — webhook não enviado", payment.getId());
             return;

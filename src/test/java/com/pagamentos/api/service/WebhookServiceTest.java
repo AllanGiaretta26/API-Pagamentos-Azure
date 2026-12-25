@@ -48,7 +48,7 @@ class WebhookServiceTest {
         try (ServerSocket interno = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
             interno.setSoTimeout(500);
 
-            new WebhookService(secrets, policy).enviar(Payment.builder()
+            new WebhookService(secrets, policy).entregar(Payment.builder()
                     .merchantId("a")
                     .callbackUrl("https://rebind.test:" + interno.getLocalPort() + "/x")
                     .build());
