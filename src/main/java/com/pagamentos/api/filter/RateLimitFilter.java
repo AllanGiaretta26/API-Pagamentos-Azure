@@ -1,6 +1,11 @@
 package com.pagamentos.api.filter;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.Ticker;
 import com.pagamentos.api.dto.response.ErrorResponse;
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
@@ -9,47 +14,76 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Component
 // Garante que o filtro de rate limit seja o primeiro a ser executado
-@Order(Ordered.HIGHEST_PRECEDENCE) 
+@Order(Ordered.HIGHEST_PRECEDENCE)
 public class RateLimitFilter extends OncePerRequestFilter {
 
-    // ConcurrentHashMap é thread-safe — importante porque várias requisições
-    // podem chegar ao mesmo tempo em threads diferentes
-    // Chave = IP do cliente, Valor = balde de tokens dele
-    private final Map<String, Bucket> buckets = new ConcurrentHashMap<>();
+    private static final int LIMITE_GERAL = 60;
+    // Login e cadastro: menor, contra tentativa de senhas em massa
+    private static final int LIMITE_AUTENTICACAO = 10;
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    // Um balde parado por 1 minuto já está cheio, então descartá-lo depois
+    // de 2 não devolve requisições a ninguém
+    private static final Duration EXPIRACAO = Duration.ofMinutes(2);
+    private static final long MAXIMO_DE_CLIENTES = 100_000;
 
-    // Cria ou reutiliza o balde de um cliente
-    private Bucket resolveBucket(String clientId) {
-        return buckets.computeIfAbsent(clientId, key -> criarBalde());
+    // Compara a rota já decodificada: /%61uth/login também conta
+    private final RequestMatcher rotaDeAutenticacao =
+            PathPatternRequestMatcher.withDefaults().matcher("/auth/**");
+
+    // Chave = IP do cliente, valor = balde de tokens dele
+    private final Cache<String, Bucket> geral;
+    private final Cache<String, Bucket> autenticacao;
+
+    private final ObjectMapper objectMapper = new ObjectMapper()
+            .registerModule(new JavaTimeModule())
+            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+
+    @Autowired
+    public RateLimitFilter() {
+        this(Ticker.systemTicker(), MAXIMO_DE_CLIENTES);
     }
 
-    // Define as regras do balde:
-    // 60 requisições por minuto por cliente
-    private Bucket criarBalde() {
-        Bandwidth limite = Bandwidth.builder()
-                .capacity(60)
-                .refillGreedy(60, Duration.ofMinutes(1))
-                .build();
+    RateLimitFilter(Ticker relogio, long maximoDeClientes) {
+        this.geral = novoCache(relogio, maximoDeClientes);
+        this.autenticacao = novoCache(relogio, maximoDeClientes);
+    }
 
-        return Bucket.builder()
-                .addLimit(limite)
+    private static Cache<String, Bucket> novoCache(Ticker relogio, long maximoDeClientes) {
+        return Caffeine.newBuilder()
+                .ticker(relogio)
+                .expireAfterAccess(EXPIRACAO)
+                .maximumSize(maximoDeClientes)
                 .build();
+    }
+
+    private static Bucket novoBalde(int porMinuto) {
+        return Bucket.builder()
+                .addLimit(Bandwidth.builder()
+                        .capacity(porMinuto)
+                        .refillGreedy(porMinuto, Duration.ofMinutes(1))
+                        .build())
+                .build();
+    }
+
+    long clientesGuardados() {
+        geral.cleanUp();
+        return geral.estimatedSize();
     }
 
     @Override
@@ -58,18 +92,16 @@ public class RateLimitFilter extends OncePerRequestFilter {
                                     FilterChain filterChain)
             throws ServletException, IOException {
 
-        //System.out.println("RateLimitFilter chamado para: " + request.getRequestURI());
-
-        // Identifica o cliente pelo IP
-        // Em produção você poderia usar o username do token JWT
+        // Atrás de um proxy, o Tomcat troca este endereço pelo do cliente, mas só
+        // se o proxy for confiável (server.tomcat.remoteip.internal-proxies)
         String clientIp = request.getRemoteAddr();
 
-        Bucket bucket = resolveBucket(clientIp);
+        // O balde de autenticação vem primeiro: tentativa barrada nele não gasta o geral
+        boolean liberado = (!rotaDeAutenticacao.matches(request)
+                        || autenticacao.get(clientIp, ip -> novoBalde(LIMITE_AUTENTICACAO)).tryConsume(1))
+                && geral.get(clientIp, ip -> novoBalde(LIMITE_GERAL)).tryConsume(1);
 
-        // tryConsume(1) tenta consumir 1 token do balde
-        // Retorna true se tinha token, false se estava vazio
-        if (bucket.tryConsume(1)) {
-            // Tem token — libera a requisição
+        if (liberado) {
             filterChain.doFilter(request, response);
         } else {
             // Sem tokens — bloqueia com 429 Too Many Requests

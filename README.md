@@ -43,6 +43,7 @@ Foi desenvolvido como projeto de portfólio com foco em:
 | PostgreSQL | 16 | Banco de dados |
 | JJWT | 0.12.5 | Geração e validação de tokens JWT |
 | Bucket4j | 8.10.1 | Rate limiting |
+| Caffeine | — | Cache dos clientes do rate limiting |
 | Lombok | — | Redução de boilerplate |
 | Docker | — | Banco local em container |
 | JUnit 5 + Mockito | — | Testes unitários e de controller |
@@ -70,7 +71,7 @@ cd api-pagamentos
 Copie o arquivo de exemplo e preencha com suas configurações:
 
 ```bash
-cp src/main/resources/application-example.yaml src/main/resources/application.yaml
+cp src/main/resources/application-examples.yaml src/main/resources/application.yaml
 ```
 
 Edite o `application.yaml` com suas credenciais:
@@ -132,7 +133,7 @@ A API estará disponível em: `http://localhost:8080`
 POST /auth/register
 {
   "username": "lojista1",
-  "password": "senha123",
+  "password": "uma-senha-bem-longa",
   "email": "lojista1@email.com"
 }
 ```
@@ -144,7 +145,7 @@ O cadastro público sempre cria um usuário `MERCHANT`. `ADMIN` e `READ_ONLY` s�
 POST /auth/login
 {
   "username": "lojista1",
-  "password": "senha123"
+  "password": "uma-senha-bem-longa"
 }
 ```
 
@@ -236,11 +237,13 @@ Authorization: Bearer eyJhbGciOiJIUzM4NCJ9...
 
 Pagamento de outro lojista responde `404`.
 
+A conta é conferida no banco a cada requisição: desativá-la (`active = false`) ou trocar a role vale na hora, mesmo para tokens já emitidos. Token inválido ou de conta sem acesso responde `403`.
+
 ---
 
 ## 🔁 Idempotência
 
-Para evitar cobranças duplicadas, envie o header `Idempotency-Key` nas requisições de criação de pagamento. Requisições com a mesma chave retornam o resultado original sem reprocessar. A chave vale por lojista; repetir a chave com um corpo diferente responde `409`.
+Para evitar cobranças duplicadas, envie o header `Idempotency-Key` nas requisições de criação de pagamento. Requisições com a mesma chave retornam o resultado original sem reprocessar. A chave vale por lojista; repetir a chave com um corpo diferente responde `409`, e uma chave vazia responde `400`. Vale também para pedidos simultâneos: todos recebem o mesmo pagamento, que pode vir ainda como `PROCESSING` se o primeiro não terminou.
 
 ```
 Idempotency-Key: pedido-unico-001
@@ -256,6 +259,8 @@ Quando um pagamento é processado, a API envia um `POST` para o `callbackUrl` in
 X-Webhook-Timestamp: 1798156800
 X-Webhook-Signature: sha256=4383cd6fe351d6c6...
 ```
+
+O corpo é o mesmo de `GET /payments/{id}`. **Mudança incompatível:** os campos `idempotencyKey`, `callbackUrl` e `updatedAt`, enviados antes, não fazem mais parte dele; use o `id` para identificar o pagamento.
 
 O envio acontece em segundo plano, então a resposta de `POST /payments` não espera o seu servidor, e o webhook pode chegar antes ou depois dela. São até 3 tentativas, de no máximo 5 segundos cada. As entregas ficam só em memória: ao desligar normalmente, a API termina as que estão em andamento, mas uma queda as perde. Na dúvida, consulte `GET /payments/{id}`.
 
@@ -285,9 +290,37 @@ SELECT username, role, created_at FROM users WHERE role <> 'MERCHANT';
 
 ---
 
+## ❗ Erros e Limites
+
+Todo erro da API tem o mesmo formato. Em erros de validação, `fieldErrors` lista cada campo inválido.
+
+```json
+{
+  "status": 409,
+  "error": "Conflict",
+  "message": "Email já está em uso",
+  "timestamp": "2026-12-25T13:20:48",
+  "fieldErrors": null
+}
+```
+
+Um erro interno responde `500` com mensagem fixa; o detalhe fica só no log. No login, usuário inexistente e senha errada recebem o mesmo `401`.
+
+| Campo | Limite |
+|---|---|
+| `amount` | mínimo 0,01; até 17 dígitos inteiros e 2 casas decimais (não arredonda; zeros à direita são aceitos) |
+| `description` | 500 caracteres |
+| `callbackUrl` | 255 caracteres |
+| `Idempotency-Key` | 255 caracteres |
+| `username` | 100 caracteres |
+| `email` | 200 caracteres |
+| `password` | no cadastro, de 8 caracteres a 72 bytes |
+
+---
+
 ## ⚡ Rate Limiting
 
-A API limita **60 requisições por minuto** por IP. Ao exceder o limite, a API retorna:
+A API limita **60 requisições por minuto** por IP. Login e cadastro (`/auth/**`) têm, somados, um limite menor: **10 por minuto** por IP. Ao exceder um dos limites, a API retorna:
 
 ```json
 HTTP 429 Too Many Requests
@@ -296,6 +329,20 @@ HTTP 429 Too Many Requests
   "error": "Too Many Requests",
   "message": "Limite de requisições excedido. Tente novamente em 1 minuto."
 }
+```
+
+### Atrás de um proxy ou balanceador
+
+Com `server.forward-headers-strategy: none`, como no arquivo de exemplo, o cabeçalho `X-Forwarded-For` é ignorado, porque qualquer cliente pode escrevê-lo. **Mantenha essa linha no seu `application.yaml`**, e acrescente-a se o arquivo for antigo: sem ela, o Spring Boot aceita o cabeçalho ao detectar plataformas como Kubernetes ou Azure App Service.
+
+Atrás de um proxy, configure o endereço dele **antes do deploy**; sem isso, todos os clientes dividem um só limite, e um deles consegue bloquear o login dos outros:
+
+```yaml
+server:
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      internal-proxies: "10\\.0\\.0\\.4"   # regex com o IP do proxy
 ```
 
 ---
@@ -308,21 +355,29 @@ HTTP 429 Too Many Requests
 | `spring.datasource.username` | Usuário do banco | `postgres` |
 | `spring.datasource.password` | Senha do banco | `postgres` |
 | `app.jwt.secret` | Chave secreta para assinar tokens JWT | `MinhaChaveSecreta123` |
+| `server.forward-headers-strategy` | De onde vem o IP do cliente: `none` ou, atrás de um proxy, `native` | `none` |
+| `server.tomcat.remoteip.internal-proxies` | Regex com os IPs dos proxies confiáveis | `10\.0\.0\.4` |
 | `app.jwt.expiration-ms` | Tempo de expiração do token em ms | `86400000` (24h) |
 
-> ⚠️ Nunca suba o `application.yaml` com credenciais reais para o repositório. Use o `application-example.yaml` como referência.
+> ⚠️ Nunca suba o `application.yaml` com credenciais reais para o repositório. Use o `application-examples.yaml` como referência.
 
 ---
 
 ## 🧪 Testes
 
-O projeto conta com **19 testes automatizados**:
+Os testes automatizados, por classe:
 
-| Classe | Tipo | Testes |
+| Classe | Tipo | Cobre |
 |---|---|---|
-| `JwtUtilTest` | Unitário | 7 |
-| `PaymentServiceImplTest` | Unitário | 7 |
-| `AuthControllerTest` | Controller | 4 |
+| `SecurityFlowTest` | Aplicação inteira | Autorização, idempotência, estorno simultâneo, conta desativada |
+| `ErrorResponseTest` | Aplicação inteira | Respostas de erro e limites dos campos |
+| `ClientIpTest` | Servidor real | IP do cliente atrás de um proxy |
+| `AuthControllerTest` | Controller | Login e cadastro |
+| `RateLimitFilterTest` | Unitário | Limite de requisições |
+| `CallbackUrlPolicyTest` | Unitário | Destinos permitidos para webhook |
+| `WebhookDeliveryTest`, `WebhookServiceTest` | Servidor local | Entrega, corpo e assinatura do webhook |
+| `PaymentServiceImplTest` | Unitário | Regras de pagamento |
+| `JwtUtilTest` | Unitário | Tokens JWT |
 
 ```bash
 # Rodar todos os testes

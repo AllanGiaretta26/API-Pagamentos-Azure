@@ -102,7 +102,7 @@ class AuthControllerTest {
     void deveRegistrarUsuarioComSucesso() throws Exception {
         RegisterRequest request = new RegisterRequest();
         request.setUsername("novo_lojista");
-        request.setPassword("senha123");
+        request.setPassword("uma-senha-bem-longa");
         request.setEmail("novo@email.com");
 
         when(userService.register(any(User.class))).thenReturn(usuarioTeste);
@@ -117,12 +117,14 @@ class AuthControllerTest {
     void deveRetornar400QuandoEmailInvalido() throws Exception {
         RegisterRequest request = new RegisterRequest();
         request.setUsername("lojista");
-        request.setPassword("senha123");
+        request.setPassword("uma-senha-bem-longa");
         request.setEmail("email-invalido");
 
         mockMvc.perform(post("/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.length()").value(1))
+                .andExpect(jsonPath("$.fieldErrors[0].campo").value("email"));
     }
 }

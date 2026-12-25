@@ -3,12 +3,16 @@ package com.pagamentos.api.service.impl;
 import com.pagamentos.api.entity.Payment;
 import com.pagamentos.api.entity.PaymentStatus;
 import com.pagamentos.api.exception.IdempotencyConflictException;
+import com.pagamentos.api.exception.InvalidIdempotencyKeyException;
+import com.pagamentos.api.exception.OperationNotAllowedException;
+import com.pagamentos.api.exception.ResourceNotFoundException;
 import com.pagamentos.api.repository.PaymentRepository;
 import com.pagamentos.api.service.PaymentService;
 import com.pagamentos.api.service.WebhookService;
 import com.pagamentos.api.security.CallbackUrlPolicy;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,11 +20,15 @@ import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 public class PaymentServiceImpl implements PaymentService {
+
+    // Tamanho da coluna idempotency_key
+    private static final int TAMANHO_MAXIMO_DA_CHAVE = 255;
 
     private final PaymentRepository paymentRepository;
     private final WebhookService webhookService;
@@ -28,16 +36,31 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     public Payment create(Payment payment) {
-        // Verifica se já existe um pagamento com a mesma chave de idempotência
-        // Se sim, retorna o pagamento existente sem reprocessar
-        if (payment.getIdempotencyKey() != null) {
-            return paymentRepository
-                    .findByMerchantIdAndIdempotencyKey(payment.getMerchantId(), payment.getIdempotencyKey())
-                    .map(existente -> repetir(existente, payment))
-                    .orElseGet(() -> processPayment(payment));
+        if (payment.getIdempotencyKey() == null) {
+            return processPayment(payment);
+        }
+        if (payment.getIdempotencyKey().isBlank()) {
+            throw new InvalidIdempotencyKeyException("Idempotency-Key não pode ser vazia");
+        }
+        if (payment.getIdempotencyKey().length() > TAMANHO_MAXIMO_DA_CHAVE) {
+            throw new InvalidIdempotencyKeyException(
+                    "Idempotency-Key deve ter no máximo " + TAMANHO_MAXIMO_DA_CHAVE + " caracteres");
         }
 
-        return processPayment(payment);
+        // Verifica se já existe um pagamento com a mesma chave de idempotência
+        // Se sim, retorna o pagamento existente sem reprocessar
+        Optional<Payment> existente = buscarPorChave(payment);
+        if (existente.isPresent()) {
+            return repetir(existente.get(), payment);
+        }
+
+        try {
+            return processPayment(payment);
+        } catch (DataIntegrityViolationException e) {
+            // Outro pedido simultâneo gravou a mesma chave primeiro: vale o pagamento dele.
+            // Se não há pagamento com a chave, o erro é outro
+            return repetir(buscarPorChave(payment).orElseThrow(() -> e), payment);
+        }
     }
 
     @Override
@@ -45,7 +68,7 @@ public class PaymentServiceImpl implements PaymentService {
         // Pagamento alheio responde como inexistente, para não revelar que existe
         return (admin ? paymentRepository.findById(id)
                       : paymentRepository.findByIdAndMerchantId(id, merchantId))
-                .orElseThrow(() -> new RuntimeException("Pagamento não encontrado"));
+                .orElseThrow(() -> new ResourceNotFoundException("Pagamento não encontrado"));
     }
 
     @Override
@@ -65,7 +88,7 @@ public class PaymentServiceImpl implements PaymentService {
 
         // Só pode cancelar pagamentos que ainda estão pendentes
         if (payment.getStatus() != PaymentStatus.PENDING) {
-            throw new RuntimeException("Apenas pagamentos pendentes podem ser cancelados");
+            throw new OperationNotAllowedException("Apenas pagamentos pendentes podem ser cancelados");
         }
 
         payment.setStatus(PaymentStatus.CANCELLED);
@@ -79,7 +102,7 @@ public class PaymentServiceImpl implements PaymentService {
 
         // Só pode estornar pagamentos aprovados
         if (payment.getStatus() != PaymentStatus.APPROVED) {
-            throw new RuntimeException("Apenas pagamentos aprovados podem ser estornados");
+            throw new OperationNotAllowedException("Apenas pagamentos aprovados podem ser estornados");
         }
 
         payment.setStatus(PaymentStatus.REFUNDED);
@@ -92,7 +115,12 @@ public class PaymentServiceImpl implements PaymentService {
     private Payment buscarComTrava(UUID id, String merchantId, boolean admin) {
         return (admin ? paymentRepository.findWithLockById(id)
                       : paymentRepository.findWithLockByIdAndMerchantId(id, merchantId))
-                .orElseThrow(() -> new RuntimeException("Pagamento não encontrado"));
+                .orElseThrow(() -> new ResourceNotFoundException("Pagamento não encontrado"));
+    }
+
+    private Optional<Payment> buscarPorChave(Payment pedido) {
+        return paymentRepository.findByMerchantIdAndIdempotencyKey(
+                pedido.getMerchantId(), pedido.getIdempotencyKey());
     }
 
     // Mesma chave só devolve o pagamento original se o pedido for o mesmo

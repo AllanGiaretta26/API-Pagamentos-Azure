@@ -34,9 +34,9 @@ public class JwtUtil {
         return Jwts.builder()
                 // "sub" (subject) = identificador principal do token — usamos o username
                 .subject(user.getUsername())
-                // Guardamos a role dentro do token para não precisar consultar o banco
+                // Role no momento do login, só informativa: o JwtFilter usa a do banco
                 .claim("role", user.getRole().name())
-                // Guardamos o ID do usuário para identificar o lojista nas operações
+                // O JwtFilter confere se o ID ainda é o da conta com esse username
                 .claim("userId", user.getId().toString())
                 // Quando o token foi emitido
                 .issuedAt(new Date())

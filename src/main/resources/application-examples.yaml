@@ -13,6 +13,13 @@ spring:
 
 server:
   port: 8080
+  # none = ignora X-Forwarded-For. Atrás de um proxy ou balanceador, troque por
+  # native e informe o endereço do proxy (regex). Sem isso, todos os clientes
+  # contam como um só no limite de requisições
+  forward-headers-strategy: none
+  # tomcat:
+  #   remoteip:
+  #     internal-proxies: "10\\.0\\.0\\.4"
 
 app:
   jwt:

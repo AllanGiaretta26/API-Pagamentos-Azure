@@ -92,6 +92,12 @@
 			<version>8.10.1</version>
 		</dependency>
 
+		<!-- Cache com expiração e tamanho máximo, para o rate limiting (versão do Spring Boot) -->
+		<dependency>
+			<groupId>com.github.ben-manes.caffeine</groupId>
+			<artifactId>caffeine</artifactId>
+		</dependency>
+
 		<!-- Cliente HTTP dos webhooks: permite validar o IP usado na conexão -->
 		<dependency>
 			<groupId>org.apache.httpcomponents.client5</groupId>

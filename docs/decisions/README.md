@@ -5,3 +5,5 @@ Como adicionar um registro: uma decisão por arquivo, `NNNN-titulo-em-kebab.md`,
 | # | Decisão | Status | Área |
 |---|---|---|---|
 | [0001](0001-autorizacao-e-segredo-de-webhook.md) | Acesso a pagamentos por dono e segredo de webhook por lojista | accepted | security |
+| [0002](0002-revogacao-de-acesso-por-consulta-ao-banco.md) | Conferir a conta no banco a cada requisição autenticada | accepted | security |
+| [0003](0003-corpo-do-webhook-igual-ao-da-api.md) | Webhook envia o mesmo corpo de `GET /payments/{id}` | accepted | security |
