@@ -298,6 +298,16 @@ class SecurityFlowTest {
         assertEquals(3, Collections.frequency(status, 409), status.toString());
     }
 
+    // S-009
+    @Test
+    void senhaForaDoTamanhoERecusada() throws Exception {
+        semDetalheInterno(cadastrar("b", "1234567", "b@email.com"), 400);
+        // 40 letras, mas 80 bytes: o BCrypt aceita até 72 bytes
+        semDetalheInterno(cadastrar("b", "é".repeat(40), "b@email.com"), 400);
+        assertEquals(0, users.count());
+        cadastrar("b", "é".repeat(36), "b@email.com").andExpect(status().isCreated());
+    }
+
     private ResultActions cadastrar(String nome, String senha, String email) throws Exception {
         return mockMvc.perform(post("/auth/register").contentType(MediaType.APPLICATION_JSON).content(
                 "{\"username\":\"" + nome + "\",\"password\":\"" + senha + "\",\"email\":\"" + email + "\"}"));

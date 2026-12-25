@@ -137,6 +137,8 @@ POST /auth/register
 }
 ```
 
+A senha precisa ter no mínimo 8 caracteres e no máximo 72 bytes.
+
 O cadastro público sempre cria um usuário `MERCHANT`. `ADMIN` e `READ_ONLY` são atribuídos por processo administrativo (direto no banco).
 
 **Exemplo de login:**
@@ -289,7 +291,7 @@ SELECT username, role, created_at FROM users WHERE role <> 'MERCHANT';
 
 ## ⚡ Rate Limiting
 
-A API limita **60 requisições por minuto** por IP. Ao exceder o limite, a API retorna:
+A API limita **60 requisições por minuto** por IP, e **10 por minuto** em `/auth/**`. Atrás de um proxy ou balanceador, configure `server.forward-headers-strategy: native`: sem isso, todos os clientes dividem o limite do IP do proxy. Ao exceder o limite, a API retorna:
 
 ```json
 HTTP 429 Too Many Requests

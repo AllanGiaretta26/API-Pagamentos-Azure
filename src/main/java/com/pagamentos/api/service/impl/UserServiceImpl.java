@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -20,11 +21,18 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class UserServiceImpl implements UserService {
 
+    // Limite do BCrypt, em bytes: um acento ocupa dois
+    private static final int MAX_BYTES_SENHA = 72;
+
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
 
     @Override
     public User register(User user) {
+        if (user.getPassword().getBytes(StandardCharsets.UTF_8).length > MAX_BYTES_SENHA) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Senha deve ter no máximo 72 bytes");
+        }
+
         // Verifica se o username já está em uso
         if (userRepository.existsByUsername(user.getUsername())) {
             throw new ApiException(HttpStatus.CONFLICT, "Username já está em uso");

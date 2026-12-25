@@ -13,6 +13,7 @@ public class RegisterRequest {
     private String username;
 
     @NotBlank(message = "Senha é obrigatória")
+    @Size(min = 8, message = "Senha deve ter no mínimo 8 caracteres")
     private String password;
 
     @NotBlank(message = "Email é obrigatório")
