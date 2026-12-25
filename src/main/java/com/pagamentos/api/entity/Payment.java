@@ -12,7 +12,7 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "payments", uniqueConstraints = @UniqueConstraint(
-        name = "uk_payments_merchant_idempotency", columnNames = {"merchantId", "idempotencyKey"}))
+        name = "uk_payments_owner_idempotency", columnNames = {"ownerId", "idempotencyKey"}))
 @Data
 @Builder
 @NoArgsConstructor
@@ -24,8 +24,12 @@ public class Payment {
     @Column(updatable = false, nullable = false)
     private UUID id;
 
-    // ID do lojista que criou o pagamento
-    // Vem do token JWT — extraímos o ID do usuário autenticado
+    // ID da conta dona do pagamento: decide quem pode ver, cancelar e estornar (decisão 0004)
+    @Column(nullable = false, updatable = false)
+    private UUID ownerId;
+
+    // Username do lojista na criação, só para exibição: pode ser cadastrado de novo
+    // por outra conta, então nunca use para conferir o dono
     @Column(nullable = false)
     private String merchantId;
 
@@ -59,7 +63,7 @@ public class Payment {
 
     // Chave de idempotência — evita cobranças duplicadas
     // Se a mesma chave chegar duas vezes, retornamos o resultado da primeira
-    // A chave é única por lojista (ver uniqueConstraints acima)
+    // A chave é única por conta (ver uniqueConstraints acima)
     private String idempotencyKey;
 
     @Column(updatable = false)

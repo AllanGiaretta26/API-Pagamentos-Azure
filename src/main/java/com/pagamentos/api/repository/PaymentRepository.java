@@ -15,15 +15,15 @@ import java.util.UUID;
 public interface PaymentRepository extends JpaRepository<Payment, UUID> {
 
     // Busca todos os pagamentos de um lojista específico
-    // SELECT * FROM payments WHERE merchant_id = ?
-    List<Payment> findByMerchantId(String merchantId);
+    // SELECT * FROM payments WHERE owner_id = ?
+    List<Payment> findByOwnerId(UUID ownerId);
 
     // Busca pagamentos de um lojista filtrados por status
-    // SELECT * FROM payments WHERE merchant_id = ? AND status = ?
-    List<Payment> findByMerchantIdAndStatus(String merchantId, PaymentStatus status);
+    // SELECT * FROM payments WHERE owner_id = ? AND status = ?
+    List<Payment> findByOwnerIdAndStatus(UUID ownerId, PaymentStatus status);
 
     // Busca um pagamento somente se pertencer ao lojista
-    Optional<Payment> findByIdAndMerchantId(UUID id, String merchantId);
+    Optional<Payment> findByIdAndOwnerId(UUID id, UUID ownerId);
 
     // Iguais às duas buscas por ID, mas travam a linha até o fim da transação
     // SELECT * FROM payments WHERE id = ? FOR UPDATE
@@ -32,9 +32,9 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
     Optional<Payment> findWithLockById(UUID id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    Optional<Payment> findWithLockByIdAndMerchantId(UUID id, String merchantId);
+    Optional<Payment> findWithLockByIdAndOwnerId(UUID id, UUID ownerId);
 
     // Busca por chave de idempotência — usado para evitar cobranças duplicadas
-    // SELECT * FROM payments WHERE merchant_id = ? AND idempotency_key = ?
-    Optional<Payment> findByMerchantIdAndIdempotencyKey(String merchantId, String idempotencyKey);
+    // SELECT * FROM payments WHERE owner_id = ? AND idempotency_key = ?
+    Optional<Payment> findByOwnerIdAndIdempotencyKey(UUID ownerId, String idempotencyKey);
 }

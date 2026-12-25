@@ -64,27 +64,27 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     @Override
-    public Payment findById(UUID id, String merchantId, boolean admin) {
+    public Payment findById(UUID id, UUID ownerId, boolean admin) {
         // Pagamento alheio responde como inexistente, para não revelar que existe
         return (admin ? paymentRepository.findById(id)
-                      : paymentRepository.findByIdAndMerchantId(id, merchantId))
+                      : paymentRepository.findByIdAndOwnerId(id, ownerId))
                 .orElseThrow(() -> new ResourceNotFoundException("Pagamento não encontrado"));
     }
 
     @Override
-    public List<Payment> findByMerchantId(String merchantId) {
-        return paymentRepository.findByMerchantId(merchantId);
+    public List<Payment> findByOwnerId(UUID ownerId) {
+        return paymentRepository.findByOwnerId(ownerId);
     }
 
     @Override
-    public List<Payment> findByMerchantIdAndStatus(String merchantId, PaymentStatus status) {
-        return paymentRepository.findByMerchantIdAndStatus(merchantId, status);
+    public List<Payment> findByOwnerIdAndStatus(UUID ownerId, PaymentStatus status) {
+        return paymentRepository.findByOwnerIdAndStatus(ownerId, status);
     }
 
     @Override
     @Transactional
-    public Payment cancel(UUID id, String merchantId, boolean admin) {
-        Payment payment = buscarComTrava(id, merchantId, admin);
+    public Payment cancel(UUID id, UUID ownerId, boolean admin) {
+        Payment payment = buscarComTrava(id, ownerId, admin);
 
         // Só pode cancelar pagamentos que ainda estão pendentes
         if (payment.getStatus() != PaymentStatus.PENDING) {
@@ -97,8 +97,8 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     @Transactional
-    public Payment refund(UUID id, String merchantId, boolean admin) {
-        Payment payment = buscarComTrava(id, merchantId, admin);
+    public Payment refund(UUID id, UUID ownerId, boolean admin) {
+        Payment payment = buscarComTrava(id, ownerId, admin);
 
         // Só pode estornar pagamentos aprovados
         if (payment.getStatus() != PaymentStatus.APPROVED) {
@@ -112,15 +112,15 @@ public class PaymentServiceImpl implements PaymentService {
 
     // Trava o pagamento até o fim da transação: sem isso, dois pedidos
     // simultâneos leem o mesmo status e os dois passam na conferência
-    private Payment buscarComTrava(UUID id, String merchantId, boolean admin) {
+    private Payment buscarComTrava(UUID id, UUID ownerId, boolean admin) {
         return (admin ? paymentRepository.findWithLockById(id)
-                      : paymentRepository.findWithLockByIdAndMerchantId(id, merchantId))
+                      : paymentRepository.findWithLockByIdAndOwnerId(id, ownerId))
                 .orElseThrow(() -> new ResourceNotFoundException("Pagamento não encontrado"));
     }
 
     private Optional<Payment> buscarPorChave(Payment pedido) {
-        return paymentRepository.findByMerchantIdAndIdempotencyKey(
-                pedido.getMerchantId(), pedido.getIdempotencyKey());
+        return paymentRepository.findByOwnerIdAndIdempotencyKey(
+                pedido.getOwnerId(), pedido.getIdempotencyKey());
     }
 
     // Mesma chave só devolve o pagamento original se o pedido for o mesmo
