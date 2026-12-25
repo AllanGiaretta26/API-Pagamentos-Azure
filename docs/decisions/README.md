@@ -4,4 +4,4 @@ Como adicionar um registro: uma decisão por arquivo, `NNNN-titulo-em-kebab.md`,
 
 | # | Decisão | Status | Área |
 |---|---|---|---|
-| [0001](0001-autorizacao-e-segredo-de-webhook.md) | Acesso a pagamentos por dono e segredo de webhook por lojista | proposed | security |
+| [0001](0001-autorizacao-e-segredo-de-webhook.md) | Acesso a pagamentos por dono e segredo de webhook por lojista | accepted | security |
