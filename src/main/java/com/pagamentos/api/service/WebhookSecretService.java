@@ -1,6 +1,7 @@
 package com.pagamentos.api.service;
 
 import com.pagamentos.api.entity.User;
+import com.pagamentos.api.exception.ResourceNotFoundException;
 import com.pagamentos.api.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -20,14 +21,14 @@ public class WebhookSecretService {
         userRepository.preencherWebhookSecret(username, gerar());
         return userRepository.findByUsername(username)
                 .map(User::getWebhookSecret)
-                .orElseThrow(() -> new RuntimeException("Usuário não encontrado"));
+                .orElseThrow(() -> new ResourceNotFoundException("Usuário não encontrado"));
     }
 
     // Troca o segredo; o anterior deixa de valer imediatamente
     public String rotacionar(String username) {
         String novo = gerar();
         if (userRepository.definirWebhookSecret(username, novo) == 0) {
-            throw new RuntimeException("Usuário não encontrado");
+            throw new ResourceNotFoundException("Usuário não encontrado");
         }
         return novo;
     }

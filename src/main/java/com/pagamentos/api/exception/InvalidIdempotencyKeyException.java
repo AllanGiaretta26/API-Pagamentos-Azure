@@ -1,7 +1,9 @@
 package com.pagamentos.api.exception;
 
-public class InvalidIdempotencyKeyException extends RuntimeException {
-    public InvalidIdempotencyKeyException() {
-        super("Idempotency-Key não pode ser vazia");
+import org.springframework.http.HttpStatus;
+
+public class InvalidIdempotencyKeyException extends ApiException {
+    public InvalidIdempotencyKeyException(String mensagem) {
+        super(HttpStatus.BAD_REQUEST, mensagem);
     }
 }

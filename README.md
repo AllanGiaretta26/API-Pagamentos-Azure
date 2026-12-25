@@ -285,6 +285,34 @@ SELECT username, role, created_at FROM users WHERE role <> 'MERCHANT';
 
 ---
 
+## ❗ Erros e Limites
+
+Todo erro da API tem o mesmo formato. Em erros de validação, `fieldErrors` lista cada campo inválido.
+
+```json
+{
+  "status": 409,
+  "error": "Conflict",
+  "message": "Email já está em uso",
+  "timestamp": "2026-12-25T13:20:48",
+  "fieldErrors": null
+}
+```
+
+Um erro interno responde `500` com mensagem fixa; o detalhe fica só no log. No login, usuário inexistente e senha errada recebem o mesmo `401`.
+
+| Campo | Limite |
+|---|---|
+| `amount` | mínimo 0,01; até 17 dígitos inteiros e 2 casas decimais (não arredonda) |
+| `description` | 500 caracteres |
+| `callbackUrl` | 255 caracteres |
+| `Idempotency-Key` | 255 caracteres |
+| `username` | 100 caracteres |
+| `email` | 200 caracteres |
+| `password` | 72 bytes |
+
+---
+
 ## ⚡ Rate Limiting
 
 A API limita **60 requisições por minuto** por IP. Ao exceder o limite, a API retorna:

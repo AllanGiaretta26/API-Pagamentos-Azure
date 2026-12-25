@@ -1,7 +1,9 @@
 package com.pagamentos.api.exception;
 
-public class IdempotencyConflictException extends RuntimeException {
+import org.springframework.http.HttpStatus;
+
+public class IdempotencyConflictException extends ApiException {
     public IdempotencyConflictException() {
-        super("Idempotency-Key já usada com um pedido diferente");
+        super(HttpStatus.CONFLICT, "Idempotency-Key já usada com um pedido diferente");
     }
 }
