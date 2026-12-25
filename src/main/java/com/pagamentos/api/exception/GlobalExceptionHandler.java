@@ -38,6 +38,11 @@ public class GlobalExceptionHandler {
         return resposta(HttpStatus.CONFLICT, ex.getMessage());
     }
 
+    @ExceptionHandler(InvalidIdempotencyKeyException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidIdempotencyKey(InvalidIdempotencyKeyException ex) {
+        return resposta(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
     @ExceptionHandler(InvalidCallbackUrlException.class)
     public ResponseEntity<ErrorResponse> handleInvalidCallbackUrl(InvalidCallbackUrlException ex) {
         return resposta(HttpStatus.BAD_REQUEST, ex.getMessage());

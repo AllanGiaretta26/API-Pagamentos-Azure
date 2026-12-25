@@ -1,5 +1,6 @@
 package com.pagamentos.api;
 
+import com.jayway.jsonpath.JsonPath;
 import com.pagamentos.api.entity.Payment;
 import com.pagamentos.api.entity.PaymentMethod;
 import com.pagamentos.api.entity.PaymentStatus;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -32,9 +34,13 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 // Fluxos de autorização com a aplicação inteira e banco H2
@@ -80,6 +86,32 @@ class SecurityFlowTest {
         return payments.save(Payment.builder()
                 .merchantId(dono.getUsername()).amount(new BigDecimal("10.00"))
                 .paymentMethod(PaymentMethod.PIX).status(PaymentStatus.APPROVED).build());
+    }
+
+    private interface Pedido<T> {
+        T fazer(int numero) throws Exception;
+    }
+
+    // Dispara todos os pedidos juntos e devolve as respostas
+    private static <T> List<T> aoMesmoTempo(int pedidos, Pedido<T> pedido) throws Exception {
+        CountDownLatch largada = new CountDownLatch(1);
+        try (ExecutorService pool = Executors.newFixedThreadPool(pedidos)) {
+            List<Future<T>> futuros = new ArrayList<>();
+            for (int i = 0; i < pedidos; i++) {
+                int numero = i;
+                futuros.add(pool.submit(() -> {
+                    largada.await();
+                    return pedido.fazer(numero);
+                }));
+            }
+            largada.countDown();
+
+            List<T> respostas = new ArrayList<>();
+            for (Future<T> futuro : futuros) {
+                respostas.add(futuro.get());
+            }
+            return respostas;
+        }
     }
 
     private static final String CORPO = "{\"amount\": 10.00, \"paymentMethod\": \"PIX\"}";
@@ -167,6 +199,39 @@ class SecurityFlowTest {
                 .andExpect(status().isConflict());
     }
 
+    @Test
+    void chaveVaziaERecusada() throws Exception {
+        User a = usuario("a", UserRole.MERCHANT);
+
+        for (String chave : new String[]{"", "   "}) {
+            criar(a, chave, CORPO).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Idempotency-Key não pode ser vazia"));
+        }
+        assertEquals(0, payments.count());
+    }
+
+    @Test
+    void pedidosSimultaneosComAMesmaChaveRecebemOMesmoPagamento() throws Exception {
+        User a = usuario("a", UserRole.MERCHANT);
+        int rodadas = 10;
+
+        for (int rodada = 0; rodada < rodadas; rodada++) {
+            String chave = "pedido-" + rodada;
+
+            List<String> respostas = aoMesmoTempo(8, i -> {
+                MockHttpServletResponse resposta = criar(a, chave, CORPO).andReturn().getResponse();
+                return resposta.getStatus() == 201
+                        ? JsonPath.read(resposta.getContentAsString(), "$.id")
+                        : resposta.getStatus() + " " + resposta.getContentAsString();
+            });
+
+            String id = payments.findByMerchantIdAndIdempotencyKey("a", chave).orElseThrow().getId().toString();
+            assertEquals(Collections.nCopies(8, id), respostas, "rodada " + rodada);
+        }
+        assertEquals(rodadas, payments.count());
+        verify(webhookService, times(rodadas)).enviar(any());
+    }
+
     // S-007
     @Test
     void estornosSimultaneosSoUmVence() throws Exception {
@@ -174,29 +239,15 @@ class SecurityFlowTest {
         User adm = usuario("adm", UserRole.ADMIN);
         int pedidos = 8;
 
-        try (ExecutorService pool = Executors.newFixedThreadPool(pedidos)) {
-            for (int rodada = 0; rodada < 10; rodada++) {
-                String rota = "/payments/" + pagamentoAprovado(a).getId() + "/refund";
-                CountDownLatch largada = new CountDownLatch(1);
+        for (int rodada = 0; rodada < 10; rodada++) {
+            String rota = "/payments/" + pagamentoAprovado(a).getId() + "/refund";
 
-                // Metade como lojista e metade como administrador: cada um usa uma consulta
-                List<Future<Integer>> respostas = new ArrayList<>();
-                for (int i = 0; i < pedidos; i++) {
-                    User quem = i % 2 == 0 ? a : adm;
-                    respostas.add(pool.submit(() -> {
-                        largada.await();
-                        return como(quem, post(rota)).andReturn().getResponse().getStatus();
-                    }));
-                }
-                largada.countDown();
+            // Metade como lojista e metade como administrador: cada um usa uma consulta
+            List<Integer> status = aoMesmoTempo(pedidos, i ->
+                    como(i % 2 == 0 ? a : adm, post(rota)).andReturn().getResponse().getStatus());
 
-                List<Integer> status = new ArrayList<>();
-                for (Future<Integer> resposta : respostas) {
-                    status.add(resposta.get());
-                }
-                assertEquals(1, Collections.frequency(status, 200), "rodada " + rodada + ": " + status);
-                assertEquals(pedidos - 1, Collections.frequency(status, 422), "rodada " + rodada + ": " + status);
-            }
+            assertEquals(1, Collections.frequency(status, 200), "rodada " + rodada + ": " + status);
+            assertEquals(pedidos - 1, Collections.frequency(status, 422), "rodada " + rodada + ": " + status);
         }
     }
 

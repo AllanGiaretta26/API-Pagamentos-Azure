@@ -240,7 +240,7 @@ Pagamento de outro lojista responde `404`.
 
 ## 🔁 Idempotência
 
-Para evitar cobranças duplicadas, envie o header `Idempotency-Key` nas requisições de criação de pagamento. Requisições com a mesma chave retornam o resultado original sem reprocessar. A chave vale por lojista; repetir a chave com um corpo diferente responde `409`.
+Para evitar cobranças duplicadas, envie o header `Idempotency-Key` nas requisições de criação de pagamento. Requisições com a mesma chave retornam o resultado original sem reprocessar. A chave vale por lojista; repetir a chave com um corpo diferente responde `409`, e uma chave vazia responde `400`. Vale também para pedidos simultâneos: todos recebem o mesmo pagamento, que pode vir ainda como `PROCESSING` se o primeiro não terminou.
 
 ```
 Idempotency-Key: pedido-unico-001
