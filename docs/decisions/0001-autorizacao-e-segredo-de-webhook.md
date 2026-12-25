@@ -1,8 +1,8 @@
 ---
-status: proposed
-date: 2026-12-24
+status: accepted
+date: 2026-12-25
 area: security
-decision-makers: pending
+decision-makers: Allan Giaretta
 ---
 
 # Acesso a pagamentos por dono e segredo de webhook por lojista
@@ -28,7 +28,7 @@ Segredo de webhook:
 - B3: segredos no Azure Key Vault
 
 ## Decision Outcome
-Recommended option: "A1 + B1". A1 mantém o papel documentado. B1 isola e troca o segredo de cada lojista sem chave mestra para guardar.
+Chosen option: "A1 + B1". A1 mantém o papel documentado. B1 isola e troca o segredo de cada lojista sem chave mestra para guardar.
 
 Regras:
 - Pagamento alheio responde `404`, para não revelar que existe.
@@ -63,6 +63,6 @@ A aplicação for para a Azure (mover ou cifrar os segredos com o Key Vault) ou 
 - B3 não escolhida: depende do deploy na Azure, que ainda não existe.
 
 ## More Information
-O código desta branch já implementa A1 + B1. Não fazer merge antes da aprovação.
+A1 + B1 entrou na `main` pelo PR #1, em 2026-12-25. A aprovação foi registrada no mesmo dia, depois do merge.
 
 Independent review: design-reviewer — approve with changes (ajustes aplicados)
