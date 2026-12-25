@@ -92,7 +92,7 @@ class PaymentServiceImplTest {
     @Test
     void deveCancelarPagamentoPendente() {
         // Arrange
-        when(paymentRepository.findByIdAndMerchantId(idTeste, "lojista1"))
+        when(paymentRepository.findWithLockByIdAndMerchantId(idTeste, "lojista1"))
                 .thenReturn(Optional.of(pagamentoTeste));
         when(paymentRepository.save(any(Payment.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
@@ -109,7 +109,7 @@ class PaymentServiceImplTest {
     void deveLancarExcecaoAoCancelarPagamentoNaoPendente() {
         // Arrange — pagamento já aprovado não pode ser cancelado
         pagamentoTeste.setStatus(PaymentStatus.APPROVED);
-        when(paymentRepository.findByIdAndMerchantId(idTeste, "lojista1"))
+        when(paymentRepository.findWithLockByIdAndMerchantId(idTeste, "lojista1"))
                 .thenReturn(Optional.of(pagamentoTeste));
 
         // Assert
@@ -124,7 +124,7 @@ class PaymentServiceImplTest {
     void deveEstornarPagamentoAprovado() {
         // Arrange — pagamento aprovado pode ser estornado
         pagamentoTeste.setStatus(PaymentStatus.APPROVED);
-        when(paymentRepository.findByIdAndMerchantId(idTeste, "lojista1"))
+        when(paymentRepository.findWithLockByIdAndMerchantId(idTeste, "lojista1"))
                 .thenReturn(Optional.of(pagamentoTeste));
         when(paymentRepository.save(any(Payment.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
@@ -140,7 +140,7 @@ class PaymentServiceImplTest {
     @Test
     void deveLancarExcecaoAoEstornarPagamentoNaoAprovado() {
         // Arrange — pagamento pendente não pode ser estornado
-        when(paymentRepository.findByIdAndMerchantId(idTeste, "lojista1"))
+        when(paymentRepository.findWithLockByIdAndMerchantId(idTeste, "lojista1"))
                 .thenReturn(Optional.of(pagamentoTeste));
 
         // Assert
