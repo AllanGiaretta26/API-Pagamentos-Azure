@@ -1,21 +1,28 @@
 package com.pagamentos.api.service;
 
+import com.jayway.jsonpath.JsonPath;
 import com.pagamentos.api.entity.Payment;
+import com.pagamentos.api.entity.PaymentMethod;
 import com.pagamentos.api.security.CallbackUrlPolicy;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.math.BigDecimal;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
 import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -119,6 +126,39 @@ class WebhookDeliveryTest {
             servico.entregar(pagamento(url));
 
             assertEquals(List.of("null", "null"), cookies);
+        } finally {
+            servidor.stop(0);
+        }
+    }
+
+    // S-010: o lojista recebe só os campos que a API também mostra
+    @Test
+    void corpoTemSoOsCamposPublicos() throws Exception {
+        List<String> recebido = new CopyOnWriteArrayList<>();
+        HttpServer servidor = HttpServer.create(new InetSocketAddress(LOCAL, 0), 0);
+        servidor.createContext("/x", troca -> {
+            recebido.add(new String(troca.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            recebido.add(troca.getRequestHeaders().getFirst("X-Webhook-Timestamp"));
+            recebido.add(troca.getRequestHeaders().getFirst("X-Webhook-Signature"));
+            troca.sendResponseHeaders(200, -1);
+            troca.close();
+        });
+        servidor.start();
+        try {
+            UUID id = UUID.randomUUID();
+            servico(Duration.ofSeconds(2)).entregar(Payment.builder()
+                    .id(id).merchantId("a").amount(new BigDecimal("10.00")).paymentMethod(PaymentMethod.PIX)
+                    .idempotencyKey("chave-interna")
+                    .callbackUrl("http://loja.test:" + servidor.getAddress().getPort() + "/x")
+                    .build());
+
+            String corpo = recebido.get(0);
+            Map<String, Object> campos = JsonPath.read(corpo, "$");
+            assertEquals(Set.of("id", "merchantId", "amount", "currency", "paymentMethod",
+                    "status", "description", "createdAt", "processedAt"), campos.keySet());
+            assertEquals(id.toString(), campos.get("id"));
+            assertEquals("sha256=" + WebhookService.gerarAssinatura("segredo", recebido.get(1) + "." + corpo),
+                    recebido.get(2));
         } finally {
             servidor.stop(0);
         }
