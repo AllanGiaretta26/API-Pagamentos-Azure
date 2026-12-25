@@ -308,7 +308,7 @@ Um erro interno responde `500` com mensagem fixa; o detalhe fica só no log. No 
 
 | Campo | Limite |
 |---|---|
-| `amount` | mínimo 0,01; até 17 dígitos inteiros e 2 casas decimais (não arredonda) |
+| `amount` | mínimo 0,01; até 17 dígitos inteiros e 2 casas decimais (não arredonda; zeros à direita são aceitos) |
 | `description` | 500 caracteres |
 | `callbackUrl` | 255 caracteres |
 | `Idempotency-Key` | 255 caracteres |
@@ -333,7 +333,9 @@ HTTP 429 Too Many Requests
 
 ### Atrás de um proxy ou balanceador
 
-Por padrão, o cabeçalho `X-Forwarded-For` é ignorado, porque qualquer cliente pode escrevê-lo. Atrás de um proxy, configure o endereço dele **antes do deploy**; sem isso, todos os clientes dividem um só limite, e um deles consegue bloquear o login dos outros:
+Com `server.forward-headers-strategy: none`, como no arquivo de exemplo, o cabeçalho `X-Forwarded-For` é ignorado, porque qualquer cliente pode escrevê-lo. **Mantenha essa linha no seu `application.yaml`**, e acrescente-a se o arquivo for antigo: sem ela, o Spring Boot aceita o cabeçalho ao detectar plataformas como Kubernetes ou Azure App Service.
+
+Atrás de um proxy, configure o endereço dele **antes do deploy**; sem isso, todos os clientes dividem um só limite, e um deles consegue bloquear o login dos outros:
 
 ```yaml
 server:

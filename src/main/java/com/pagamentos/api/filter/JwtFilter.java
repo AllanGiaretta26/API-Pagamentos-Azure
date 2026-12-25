@@ -7,12 +7,14 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.dao.DataAccessException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 
 import java.io.IOException;
 import java.util.List;
@@ -21,12 +23,20 @@ import java.util.Optional;
 // OncePerRequestFilter garante que esse filtro roda exatamente
 // uma vez por requisição — nunca duas vezes
 @Component
-@RequiredArgsConstructor
 public class JwtFilter extends OncePerRequestFilter {
 
     private final JwtUtil jwtUtil;
     // Direto no repositório: o UserService depende do SecurityConfig, que depende deste filtro
     private final UserRepository userRepository;
+    // Leva ao GlobalExceptionHandler, que não enxerga exceções lançadas em filtros
+    private final HandlerExceptionResolver tratadorDeErros;
+
+    public JwtFilter(JwtUtil jwtUtil, UserRepository userRepository,
+                     @Qualifier("handlerExceptionResolver") HandlerExceptionResolver tratadorDeErros) {
+        this.jwtUtil = jwtUtil;
+        this.userRepository = userRepository;
+        this.tratadorDeErros = tratadorDeErros;
+    }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request,
@@ -50,7 +60,14 @@ public class JwtFilter extends OncePerRequestFilter {
 
         // Token inválido ou conta sem acesso: segue sem autenticação,
         // e as rotas protegidas respondem 403
-        Optional<User> usuario = jwtUtil.isTokenValid(token) ? buscarContaAtiva(token) : Optional.empty();
+        Optional<User> usuario;
+        try {
+            usuario = jwtUtil.isTokenValid(token) ? buscarContaAtiva(token) : Optional.empty();
+        } catch (DataAccessException e) {
+            // Banco fora do ar é 500: um 403 diria que a conta perdeu o acesso
+            tratadorDeErros.resolveException(request, response, null, e);
+            return;
+        }
         if (usuario.isPresent()) {
             User user = usuario.get();
 

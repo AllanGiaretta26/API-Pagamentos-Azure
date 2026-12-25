@@ -196,6 +196,31 @@ class ErrorResponseTest {
                 post("/payments").header("Idempotency-Key", "x".repeat(255)), corpo).getStatus());
     }
 
+    // Zeros à direita não mudam o valor
+    @Test
+    void zerosADireitaNoValorSaoAceitos() throws Exception {
+        for (String valor : new String[]{"150.0000", "150.000", "150.1000"}) {
+            MockHttpServletResponse resposta = autenticado(post("/payments"),
+                    "{\"amount\":%s,\"paymentMethod\":\"PIX\"}".formatted(valor));
+            assertEquals(201, resposta.getStatus(), valor + ": " + texto(resposta));
+        }
+        MockHttpServletResponse resposta = autenticado(post("/payments"),
+                "{\"amount\":100.000,\"paymentMethod\":\"PIX\"}");
+        assertTrue(texto(resposta).contains("\"amount\":100.00,"), texto(resposta));
+    }
+
+    // O PostgreSQL recusa o caractere nulo em texto (o H2 destes testes aceita)
+    @Test
+    void caractereNuloDa400() throws Exception {
+        campoInvalido("username", enviar(post("/auth/login"), login("a\\u0000", SENHA)));
+        campoInvalido("username", enviar(post("/auth/register"), cadastro("x\\u0000", SENHA, "x@email.com")));
+        assertEquals(400, enviar(post("/auth/register"), cadastro("x", SENHA, "x\\u0000@email.com")).getStatus());
+        campoInvalido("description", autenticado(post("/payments"),
+                "{\"amount\":10,\"paymentMethod\":\"PIX\",\"description\":\"a\\u0000\"}"));
+        assertEquals(400, autenticado(post("/payments"),
+                "{\"amount\":10,\"paymentMethod\":\"PIX\",\"callbackUrl\":\"https://8.8.8.8/\\u0000\"}").getStatus());
+    }
+
     // O limite do BCrypt é em bytes: "é" ocupa dois
     @Test
     void senhaAcimaDe72BytesDa400() throws Exception {
