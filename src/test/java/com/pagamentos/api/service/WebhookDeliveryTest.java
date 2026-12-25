@@ -1,5 +1,6 @@
 package com.pagamentos.api.service;
 
+import com.jayway.jsonpath.JsonPath;
 import com.pagamentos.api.entity.Payment;
 import com.pagamentos.api.security.CallbackUrlPolicy;
 import com.sun.net.httpserver.HttpServer;
@@ -13,9 +14,12 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
 import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -154,6 +158,30 @@ class WebhookDeliveryTest {
                 socket.close();
             }
             assertTrue(todas, "conexões simultâneas: " + (entregas - conectadas.getCount()));
+        }
+    }
+
+    // S-010
+    @Test
+    void corpoTemOsMesmosCamposDaConsulta() throws IOException {
+        List<String> corpos = new CopyOnWriteArrayList<>();
+        HttpServer servidor = HttpServer.create(new InetSocketAddress(LOCAL, 0), 0);
+        servidor.createContext("/x", troca -> {
+            corpos.add(new String(troca.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            troca.sendResponseHeaders(200, -1);
+            troca.close();
+        });
+        servidor.start();
+        try {
+            Payment pagamento = pagamento("http://loja.test:" + servidor.getAddress().getPort() + "/x");
+            pagamento.setIdempotencyKey("pedido-1");
+            servico(Duration.ofSeconds(2)).entregar(pagamento);
+
+            Set<String> campos = JsonPath.<Map<String, Object>>read(corpos.getFirst(), "$").keySet();
+            assertEquals(Set.of("id", "merchantId", "amount", "currency", "paymentMethod", "status",
+                    "description", "createdAt", "processedAt"), campos);
+        } finally {
+            servidor.stop(0);
         }
     }
 

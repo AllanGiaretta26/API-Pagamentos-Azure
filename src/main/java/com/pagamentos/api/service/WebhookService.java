@@ -1,6 +1,7 @@
 package com.pagamentos.api.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.pagamentos.api.dto.response.PaymentResponse;
 import com.pagamentos.api.entity.Payment;
 import com.pagamentos.api.security.CallbackUrlPolicy;
 import jakarta.annotation.PreDestroy;
@@ -131,8 +132,8 @@ public class WebhookService {
         }
 
         try {
-            // Converte o pagamento para JSON
-            String payload = objectMapper.writeValueAsString(payment);
+            // Os mesmos campos de GET /payments/{id}, e não a entidade inteira
+            String payload = objectMapper.writeValueAsString(PaymentResponse.from(payment));
 
             URI destino = urlPolicy.validar(payment.getCallbackUrl());
 

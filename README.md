@@ -254,7 +254,7 @@ Idempotency-Key: pedido-unico-001
 
 ## 🔔 Webhooks
 
-Quando um pagamento é processado, a API envia um `POST` para o `callbackUrl` informado com os dados do pagamento. A requisição é assinada com **HMAC-SHA256** nos headers:
+Quando um pagamento é processado, a API envia um `POST` para o `callbackUrl` informado, com os mesmos campos da resposta de `GET /payments/{id}`. A requisição é assinada com **HMAC-SHA256** nos headers:
 
 ```
 X-Webhook-Timestamp: 1798156800
