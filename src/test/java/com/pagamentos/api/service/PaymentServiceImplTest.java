@@ -44,6 +44,7 @@ class PaymentServiceImplTest {
 
     private Payment pagamentoTeste;
     private UUID idTeste;
+    private final UUID donoTeste = UUID.randomUUID();
 
     @BeforeEach
     void setUp() {
@@ -51,6 +52,7 @@ class PaymentServiceImplTest {
 
         pagamentoTeste = Payment.builder()
                 .id(idTeste)
+                .ownerId(donoTeste)
                 .merchantId("lojista1")
                 .amount(new BigDecimal("100.00"))
                 .paymentMethod(PaymentMethod.PIX)
@@ -61,11 +63,11 @@ class PaymentServiceImplTest {
     @Test
     void deveBuscarPagamentoPorId() {
         // Arrange — quando chamar findById, retorna o pagamento de teste
-        when(paymentRepository.findByIdAndMerchantId(idTeste, "lojista1"))
+        when(paymentRepository.findByIdAndOwnerId(idTeste, donoTeste))
                 .thenReturn(Optional.of(pagamentoTeste));
 
         // Act
-        Payment resultado = paymentService.findById(idTeste, "lojista1", false);
+        Payment resultado = paymentService.findById(idTeste, donoTeste, false);
 
         // Assert
         assertNotNull(resultado);
@@ -73,18 +75,18 @@ class PaymentServiceImplTest {
         assertEquals("lojista1", resultado.getMerchantId());
 
         // Verifica que o repository foi chamado exatamente 1 vez
-        verify(paymentRepository, times(1)).findByIdAndMerchantId(idTeste, "lojista1");
+        verify(paymentRepository, times(1)).findByIdAndOwnerId(idTeste, donoTeste);
     }
 
     @Test
     void deveLancarExcecaoQuandoPagamentoNaoEncontrado() {
         // Arrange — simula pagamento não encontrado
-        when(paymentRepository.findByIdAndMerchantId(any(UUID.class), any(String.class)))
+        when(paymentRepository.findByIdAndOwnerId(any(UUID.class), any(UUID.class)))
                 .thenReturn(Optional.empty());
 
         // Assert — verifica que lança a exceção certa
         RuntimeException excecao = assertThrows(RuntimeException.class,
-                () -> paymentService.findById(UUID.randomUUID(), "lojista1", false));
+                () -> paymentService.findById(UUID.randomUUID(), donoTeste, false));
 
         assertEquals("Pagamento não encontrado", excecao.getMessage());
     }
@@ -92,13 +94,13 @@ class PaymentServiceImplTest {
     @Test
     void deveCancelarPagamentoPendente() {
         // Arrange
-        when(paymentRepository.findWithLockByIdAndMerchantId(idTeste, "lojista1"))
+        when(paymentRepository.findWithLockByIdAndOwnerId(idTeste, donoTeste))
                 .thenReturn(Optional.of(pagamentoTeste));
         when(paymentRepository.save(any(Payment.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         // Act
-        Payment resultado = paymentService.cancel(idTeste, "lojista1", false);
+        Payment resultado = paymentService.cancel(idTeste, donoTeste, false);
 
         // Assert
         assertEquals(PaymentStatus.CANCELLED, resultado.getStatus());
@@ -109,12 +111,12 @@ class PaymentServiceImplTest {
     void deveLancarExcecaoAoCancelarPagamentoNaoPendente() {
         // Arrange — pagamento já aprovado não pode ser cancelado
         pagamentoTeste.setStatus(PaymentStatus.APPROVED);
-        when(paymentRepository.findWithLockByIdAndMerchantId(idTeste, "lojista1"))
+        when(paymentRepository.findWithLockByIdAndOwnerId(idTeste, donoTeste))
                 .thenReturn(Optional.of(pagamentoTeste));
 
         // Assert
         RuntimeException excecao = assertThrows(RuntimeException.class,
-                () -> paymentService.cancel(idTeste, "lojista1", false));
+                () -> paymentService.cancel(idTeste, donoTeste, false));
 
         assertEquals("Apenas pagamentos pendentes podem ser cancelados",
                 excecao.getMessage());
@@ -124,13 +126,13 @@ class PaymentServiceImplTest {
     void deveEstornarPagamentoAprovado() {
         // Arrange — pagamento aprovado pode ser estornado
         pagamentoTeste.setStatus(PaymentStatus.APPROVED);
-        when(paymentRepository.findWithLockByIdAndMerchantId(idTeste, "lojista1"))
+        when(paymentRepository.findWithLockByIdAndOwnerId(idTeste, donoTeste))
                 .thenReturn(Optional.of(pagamentoTeste));
         when(paymentRepository.save(any(Payment.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         // Act
-        Payment resultado = paymentService.refund(idTeste, "lojista1", false);
+        Payment resultado = paymentService.refund(idTeste, donoTeste, false);
 
         // Assert
         assertEquals(PaymentStatus.REFUNDED, resultado.getStatus());
@@ -140,25 +142,25 @@ class PaymentServiceImplTest {
     @Test
     void deveLancarExcecaoAoEstornarPagamentoNaoAprovado() {
         // Arrange — pagamento pendente não pode ser estornado
-        when(paymentRepository.findWithLockByIdAndMerchantId(idTeste, "lojista1"))
+        when(paymentRepository.findWithLockByIdAndOwnerId(idTeste, donoTeste))
                 .thenReturn(Optional.of(pagamentoTeste));
 
         // Assert
         RuntimeException excecao = assertThrows(RuntimeException.class,
-                () -> paymentService.refund(idTeste, "lojista1", false));
+                () -> paymentService.refund(idTeste, donoTeste, false));
 
         assertEquals("Apenas pagamentos aprovados podem ser estornados",
                 excecao.getMessage());
     }
 
     @Test
-    void deveBuscarPagamentosPorMerchantId() {
+    void deveBuscarPagamentosPorOwnerId() {
         // Arrange
-        when(paymentRepository.findByMerchantId("lojista1"))
+        when(paymentRepository.findByOwnerId(donoTeste))
                 .thenReturn(List.of(pagamentoTeste));
 
         // Act
-        List<Payment> resultado = paymentService.findByMerchantId("lojista1");
+        List<Payment> resultado = paymentService.findByOwnerId(donoTeste);
 
         // Assert
         assertEquals(1, resultado.size());

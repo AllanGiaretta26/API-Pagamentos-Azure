@@ -12,17 +12,17 @@ public interface PaymentService {
     Payment create(Payment payment);
 
     // Busca um pagamento pelo ID. Só o dono o enxerga; ADMIN enxerga todos
-    Payment findById(UUID id, String merchantId, boolean admin);
+    Payment findById(UUID id, UUID ownerId, boolean admin);
 
     // Busca todos os pagamentos de um lojista
-    List<Payment> findByMerchantId(String merchantId);
+    List<Payment> findByOwnerId(UUID ownerId);
 
     // Busca pagamentos de um lojista filtrados por status
-    List<Payment> findByMerchantIdAndStatus(String merchantId, PaymentStatus status);
+    List<Payment> findByOwnerIdAndStatus(UUID ownerId, PaymentStatus status);
 
     // Cancela um pagamento
-    Payment cancel(UUID id, String merchantId, boolean admin);
+    Payment cancel(UUID id, UUID ownerId, boolean admin);
 
     // Estorna um pagamento aprovado
-    Payment refund(UUID id, String merchantId, boolean admin);
+    Payment refund(UUID id, UUID ownerId, boolean admin);
 }

@@ -272,21 +272,7 @@ O `callbackUrl` precisa ser HTTPS e resolver para um endereço público; caso co
 
 ### Atualizando um banco já existente
 
-O `ddl-auto: update` cria as colunas e restrições novas, mas **não remove** a antiga restrição que tornava a chave de idempotência única entre todos os lojistas. Remova-a manualmente:
-
-```sql
--- descubra o nome: é a restrição UNIQUE só sobre idempotency_key
-SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint
-WHERE conrelid = 'payments'::regclass AND contype = 'u';
-
-ALTER TABLE payments DROP CONSTRAINT <nome>;
-```
-
-Revise também as contas com role diferente de `MERCHANT` e troque `app.jwt.secret`, o que invalida os tokens já emitidos:
-
-```sql
-SELECT username, role, created_at FROM users WHERE role <> 'MERCHANT';
-```
+Não há migração de dados. Se o seu banco foi criado por uma versão anterior, **apague-o e crie-o de novo** antes de subir esta versão: a tabela de pagamentos ganhou uma coluna obrigatória. Todos os dados são perdidos, inclusive as contas.
 
 ---
 
@@ -369,7 +355,7 @@ Os testes automatizados, por classe:
 
 | Classe | Tipo | Cobre |
 |---|---|---|
-| `SecurityFlowTest` | Aplicação inteira | Autorização, idempotência, estorno simultâneo, conta desativada |
+| `SecurityFlowTest` | Aplicação inteira | Autorização, idempotência, estorno simultâneo, conta desativada, conta recriada |
 | `ErrorResponseTest` | Aplicação inteira | Respostas de erro e limites dos campos |
 | `ClientIpTest` | Servidor real | IP do cliente atrás de um proxy |
 | `AuthControllerTest` | Controller | Login e cadastro |

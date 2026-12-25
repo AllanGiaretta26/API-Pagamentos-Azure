@@ -84,7 +84,7 @@ class SecurityFlowTest {
 
     private Payment pagamentoAprovado(User dono) {
         return payments.save(Payment.builder()
-                .merchantId(dono.getUsername()).amount(new BigDecimal("10.00"))
+                .ownerId(dono.getId()).merchantId(dono.getUsername()).amount(new BigDecimal("10.00"))
                 .paymentMethod(PaymentMethod.PIX).status(PaymentStatus.APPROVED).build());
     }
 
@@ -186,8 +186,8 @@ class SecurityFlowTest {
         criar(a, "pedido-1", CORPO).andExpect(status().isCreated());
         criar(b, "pedido-1", CORPO).andExpect(status().isCreated());
 
-        assertEquals(1, payments.findByMerchantId("a").size());
-        assertEquals(1, payments.findByMerchantId("b").size());
+        assertEquals(1, payments.findByOwnerId(a.getId()).size());
+        assertEquals(1, payments.findByOwnerId(b.getId()).size());
     }
 
     @Test
@@ -225,7 +225,7 @@ class SecurityFlowTest {
                         : resposta.getStatus() + " " + resposta.getContentAsString();
             });
 
-            String id = payments.findByMerchantIdAndIdempotencyKey("a", chave).orElseThrow().getId().toString();
+            String id = payments.findByOwnerIdAndIdempotencyKey(a.getId(), chave).orElseThrow().getId().toString();
             assertEquals(Collections.nCopies(8, id), respostas, "rodada " + rodada);
         }
         assertEquals(rodadas, payments.count());
@@ -288,6 +288,60 @@ class SecurityFlowTest {
 
         como(antigo, get("/payments")).andExpect(status().isForbidden());
         como(novo, get("/payments")).andExpect(status().isOk());
+    }
+
+    // S-012
+    @Test
+    void contaRecriadaNaoHerdaPagamentosDaApagada() throws Exception {
+        User antiga = usuario("a", UserRole.MERCHANT);
+        Payment pagamento = pagamentoAprovado(antiga);
+        String rota = "/payments/" + pagamento.getId();
+        users.delete(antiga);
+        User nova = usuario("a", UserRole.MERCHANT);
+
+        como(nova, get(rota)).andExpect(status().isNotFound());
+        como(nova, post(rota + "/cancel")).andExpect(status().isNotFound());
+        como(nova, post(rota + "/refund")).andExpect(status().isNotFound());
+        como(nova, get("/payments")).andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        como(nova, get("/payments?status=APPROVED")).andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        assertEquals(PaymentStatus.APPROVED, payments.findById(pagamento.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    void contaRecriadaPodeRepetirChaveDeIdempotenciaDaApagada() throws Exception {
+        User antiga = usuario("a", UserRole.MERCHANT);
+        String idAntigo = idCriado(criar(antiga, "pedido-1", CORPO));
+        users.delete(antiga);
+        User nova = usuario("a", UserRole.MERCHANT);
+
+        assertNotEquals(idAntigo, idCriado(criar(nova, "pedido-1", CORPO)));
+        assertEquals(2, payments.count());
+    }
+
+    @Test
+    void contaRenomeadaMantemSeusPagamentos() throws Exception {
+        User conta = usuario("a", UserRole.MERCHANT);
+        String rota = "/payments/" + pagamentoAprovado(conta).getId();
+        conta.setUsername("b");
+        conta = users.save(conta);
+        User outra = usuario("c", UserRole.MERCHANT);
+        outra.setUsername("a");
+        outra = users.save(outra);
+
+        como(conta, get(rota)).andExpect(status().isOk());
+        como(outra, get(rota)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void respostaContinuaMostrandoOUsernameDoLojista() throws Exception {
+        criar(usuario("a", UserRole.MERCHANT), null, CORPO)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.merchantId").value("a"));
+    }
+
+    private static String idCriado(ResultActions resposta) throws Exception {
+        return JsonPath.read(resposta.andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(), "$.id");
     }
 
     // S-002

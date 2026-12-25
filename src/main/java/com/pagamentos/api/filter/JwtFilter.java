@@ -2,6 +2,7 @@ package com.pagamentos.api.filter;
 
 import com.pagamentos.api.entity.User;
 import com.pagamentos.api.repository.UserRepository;
+import com.pagamentos.api.security.ContaAutenticada;
 import com.pagamentos.api.util.JwtUtil;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -75,7 +76,7 @@ public class JwtFilter extends OncePerRequestFilter {
             // "ROLE_" é o prefixo que o Spring Security espera
             UsernamePasswordAuthenticationToken authentication =
                     new UsernamePasswordAuthenticationToken(
-                            user.getUsername(),
+                            new ContaAutenticada(user.getId(), user.getUsername()),
                             null, // credenciais — null porque já validamos o token
                             List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()))
                     );
