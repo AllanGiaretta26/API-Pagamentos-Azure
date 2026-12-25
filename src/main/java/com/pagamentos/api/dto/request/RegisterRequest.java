@@ -16,7 +16,7 @@ public class RegisterRequest {
 
     @NotBlank(message = "Senha é obrigatória")
     // O máximo é em bytes e fica no UserServiceImpl
-    @Size(min = 15, message = "Senha deve ter no mínimo 15 caracteres")
+    @Size(min = 8, message = "Senha deve ter no mínimo 8 caracteres")
     private String password;
 
     @NotBlank(message = "Email é obrigatório")

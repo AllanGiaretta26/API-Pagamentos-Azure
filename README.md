@@ -314,7 +314,7 @@ Um erro interno responde `500` com mensagem fixa; o detalhe fica só no log. No 
 | `Idempotency-Key` | 255 caracteres |
 | `username` | 100 caracteres |
 | `email` | 200 caracteres |
-| `password` | no cadastro, de 15 caracteres a 72 bytes |
+| `password` | no cadastro, de 8 caracteres a 72 bytes |
 
 ---
 

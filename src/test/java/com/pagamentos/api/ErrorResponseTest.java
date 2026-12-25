@@ -233,9 +233,9 @@ class ErrorResponseTest {
     // S-009: o mínimo vale para cadastros novos; contas antigas continuam entrando
     @Test
     void senhaCurtaSoERecusadaNoCadastro() throws Exception {
-        campoInvalido("password", enviar(post("/auth/register"), cadastro("x", "x".repeat(14), "x@email.com")));
+        campoInvalido("password", enviar(post("/auth/register"), cadastro("x", "x".repeat(7), "x@email.com")));
         assertEquals(201, enviar(post("/auth/register"),
-                cadastro("x", "x".repeat(15), "x@email.com")).getStatus());
+                cadastro("x", "x".repeat(8), "x@email.com")).getStatus());
 
         lojista.setPassword(encoder.encode("curta"));
         users.save(lojista);
