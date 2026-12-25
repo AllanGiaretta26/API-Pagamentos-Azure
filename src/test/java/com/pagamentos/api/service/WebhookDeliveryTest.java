@@ -80,7 +80,7 @@ class WebhookDeliveryTest {
     // 3 tentativas de 1 s mais 3 s de espera: bem abaixo de 12 s
     private static void terminaNoPrazo(String url) {
         assertTimeoutPreemptively(Duration.ofSeconds(12),
-                () -> servico(Duration.ofSeconds(1)).enviar(pagamento(url)));
+                () -> servico(Duration.ofSeconds(1)).entregar(pagamento(url)));
     }
 
     @Test
@@ -115,8 +115,8 @@ class WebhookDeliveryTest {
             WebhookService servico = servico(Duration.ofSeconds(2));
             String url = "http://loja.test:" + servidor.getAddress().getPort() + "/x";
 
-            servico.enviar(pagamento(url));
-            servico.enviar(pagamento(url));
+            servico.entregar(pagamento(url));
+            servico.entregar(pagamento(url));
 
             assertEquals(List.of("null", "null"), cookies);
         } finally {
@@ -145,7 +145,7 @@ class WebhookDeliveryTest {
             String url = "http://parado.test:" + servidor.getLocalPort() + "/x";
             List<Thread> threads = new ArrayList<>();
             for (int i = 0; i < entregas; i++) {
-                threads.add(Thread.ofVirtual().start(() -> servico.enviar(pagamento(url))));
+                threads.add(Thread.ofVirtual().start(() -> servico.entregar(pagamento(url))));
             }
 
             boolean todas = conectadas.await(6, TimeUnit.SECONDS);
@@ -154,6 +154,49 @@ class WebhookDeliveryTest {
                 socket.close();
             }
             assertTrue(todas, "conexões simultâneas: " + (entregas - conectadas.getCount()));
+        }
+    }
+
+    // Quem cria o pagamento não espera o servidor do lojista
+    @Test
+    void enviarNaoEsperaODestinoResponder() throws Exception {
+        try (ServerSocket parado = new ServerSocket(0, 10, LOCAL)) {
+            parado.setSoTimeout(5000);
+            WebhookService servico = servico(Duration.ofSeconds(1));
+            String url = "http://parado.test:" + parado.getLocalPort() + "/x";
+
+            assertTimeoutPreemptively(Duration.ofMillis(900), () -> servico.enviar(pagamento(url)));
+
+            // e mesmo assim a entrega acontece
+            parado.accept().close();
+        }
+    }
+
+    // Ao desligar, a aplicação termina as entregas em andamento
+    @Test
+    void fecharEsperaAEntregaEmAndamento() throws IOException {
+        List<Integer> respondidas = new CopyOnWriteArrayList<>();
+        HttpServer servidor = HttpServer.create(new InetSocketAddress(LOCAL, 0), 0);
+        servidor.createContext("/x", troca -> {
+            try {
+                Thread.sleep(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            respondidas.add(200);
+            troca.sendResponseHeaders(200, -1);
+            troca.close();
+        });
+        servidor.start();
+        try {
+            WebhookService servico = servico(Duration.ofSeconds(5));
+            servico.enviar(pagamento("http://loja.test:" + servidor.getAddress().getPort() + "/x"));
+
+            servico.fechar();
+
+            assertEquals(List.of(200), respondidas);
+        } finally {
+            servidor.stop(0);
         }
     }
 }
