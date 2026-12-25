@@ -143,7 +143,7 @@ class SecurityFlowTest {
     @Test
     void cadastroPublicoIgnoraRolePedida() throws Exception {
         mockMvc.perform(post("/auth/register").contentType(MediaType.APPLICATION_JSON).content(
-                        "{\"username\":\"x\",\"password\":\"senha123\",\"email\":\"x@email.com\",\"role\":\"ADMIN\"}"))
+                        "{\"username\":\"x\",\"password\":\"uma-senha-bem-longa\",\"email\":\"x@email.com\",\"role\":\"ADMIN\"}"))
                 .andExpect(status().isCreated());
 
         assertEquals(UserRole.MERCHANT, users.findByUsername("x").orElseThrow().getRole());

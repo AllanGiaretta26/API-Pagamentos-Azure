@@ -43,6 +43,7 @@ Foi desenvolvido como projeto de portfólio com foco em:
 | PostgreSQL | 16 | Banco de dados |
 | JJWT | 0.12.5 | Geração e validação de tokens JWT |
 | Bucket4j | 8.10.1 | Rate limiting |
+| Caffeine | — | Cache dos clientes do rate limiting |
 | Lombok | — | Redução de boilerplate |
 | Docker | — | Banco local em container |
 | JUnit 5 + Mockito | — | Testes unitários e de controller |
@@ -70,7 +71,7 @@ cd api-pagamentos
 Copie o arquivo de exemplo e preencha com suas configurações:
 
 ```bash
-cp src/main/resources/application-example.yaml src/main/resources/application.yaml
+cp src/main/resources/application-examples.yaml src/main/resources/application.yaml
 ```
 
 Edite o `application.yaml` com suas credenciais:
@@ -132,7 +133,7 @@ A API estará disponível em: `http://localhost:8080`
 POST /auth/register
 {
   "username": "lojista1",
-  "password": "senha123",
+  "password": "uma-senha-bem-longa",
   "email": "lojista1@email.com"
 }
 ```
@@ -144,7 +145,7 @@ O cadastro público sempre cria um usuário `MERCHANT`. `ADMIN` e `READ_ONLY` s�
 POST /auth/login
 {
   "username": "lojista1",
-  "password": "senha123"
+  "password": "uma-senha-bem-longa"
 }
 ```
 
@@ -309,13 +310,13 @@ Um erro interno responde `500` com mensagem fixa; o detalhe fica só no log. No 
 | `Idempotency-Key` | 255 caracteres |
 | `username` | 100 caracteres |
 | `email` | 200 caracteres |
-| `password` | 72 bytes |
+| `password` | no cadastro, de 15 caracteres a 72 bytes |
 
 ---
 
 ## ⚡ Rate Limiting
 
-A API limita **60 requisições por minuto** por IP. Ao exceder o limite, a API retorna:
+A API limita **60 requisições por minuto** por IP. Login e cadastro (`/auth/**`) têm, somados, um limite menor: **10 por minuto** por IP. Ao exceder um dos limites, a API retorna:
 
 ```json
 HTTP 429 Too Many Requests
@@ -324,6 +325,18 @@ HTTP 429 Too Many Requests
   "error": "Too Many Requests",
   "message": "Limite de requisições excedido. Tente novamente em 1 minuto."
 }
+```
+
+### Atrás de um proxy ou balanceador
+
+Por padrão, o cabeçalho `X-Forwarded-For` é ignorado, porque qualquer cliente pode escrevê-lo. Atrás de um proxy, configure o endereço dele **antes do deploy**; sem isso, todos os clientes dividem um só limite, e um deles consegue bloquear o login dos outros:
+
+```yaml
+server:
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      internal-proxies: "10\\.0\\.0\\.4"   # regex com o IP do proxy
 ```
 
 ---
@@ -336,9 +349,11 @@ HTTP 429 Too Many Requests
 | `spring.datasource.username` | Usuário do banco | `postgres` |
 | `spring.datasource.password` | Senha do banco | `postgres` |
 | `app.jwt.secret` | Chave secreta para assinar tokens JWT | `MinhaChaveSecreta123` |
+| `server.forward-headers-strategy` | De onde vem o IP do cliente: `none` ou, atrás de um proxy, `native` | `none` |
+| `server.tomcat.remoteip.internal-proxies` | Regex com os IPs dos proxies confiáveis | `10\.0\.0\.4` |
 | `app.jwt.expiration-ms` | Tempo de expiração do token em ms | `86400000` (24h) |
 
-> ⚠️ Nunca suba o `application.yaml` com credenciais reais para o repositório. Use o `application-example.yaml` como referência.
+> ⚠️ Nunca suba o `application.yaml` com credenciais reais para o repositório. Use o `application-examples.yaml` como referência.
 
 ---
 

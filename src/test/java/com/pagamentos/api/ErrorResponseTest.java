@@ -205,6 +205,18 @@ class ErrorResponseTest {
                 cadastro("x", "é".repeat(36), "x@email.com")).getStatus());
     }
 
+    // S-009: o mínimo vale para cadastros novos; contas antigas continuam entrando
+    @Test
+    void senhaCurtaSoERecusadaNoCadastro() throws Exception {
+        campoInvalido("password", enviar(post("/auth/register"), cadastro("x", "x".repeat(14), "x@email.com")));
+        assertEquals(201, enviar(post("/auth/register"),
+                cadastro("x", "x".repeat(15), "x@email.com")).getStatus());
+
+        lojista.setPassword(encoder.encode("curta"));
+        users.save(lojista);
+        assertEquals(200, enviar(post("/auth/login"), login("a", "curta")).getStatus());
+    }
+
     @Test
     void errosDoFrameworkTemMensagemFixa() throws Exception {
         erro(400, "Requisição inválida", autenticado(post("/payments"), "{\"amount\": abc"));
