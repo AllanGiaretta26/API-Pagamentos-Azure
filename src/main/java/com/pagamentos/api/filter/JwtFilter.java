@@ -1,5 +1,7 @@
 package com.pagamentos.api.filter;
 
+import com.pagamentos.api.entity.User;
+import com.pagamentos.api.repository.UserRepository;
 import com.pagamentos.api.util.JwtUtil;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -22,6 +24,7 @@ import java.util.List;
 public class JwtFilter extends OncePerRequestFilter {
 
     private final JwtUtil jwtUtil;
+    private final UserRepository userRepository;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request,
@@ -43,18 +46,21 @@ public class JwtFilter extends OncePerRequestFilter {
         // Remove o prefixo "Bearer " e fica só com o token
         String token = authHeader.substring(7);
 
-        // Valida o token
-        if (jwtUtil.isTokenValid(token)) {
-            String username = jwtUtil.extractUsername(token);
-            String role = jwtUtil.extractRole(token);
+        // Valida o token e consulta a conta: quem foi desativado ou mudou de role
+        // perde o acesso antigo na hora, sem esperar o token expirar
+        User user = jwtUtil.isTokenValid(token)
+                ? userRepository.findByUsername(jwtUtil.extractUsername(token)).orElse(null)
+                : null;
+
+        if (user != null && user.isActive()) {
 
             // Cria o objeto de autenticação com o usuário e sua role
             // "ROLE_" é o prefixo que o Spring Security espera
             UsernamePasswordAuthenticationToken authentication =
                     new UsernamePasswordAuthenticationToken(
-                            username,
+                            user.getUsername(),
                             null, // credenciais — null porque já validamos o token
-                            List.of(new SimpleGrantedAuthority("ROLE_" + role))
+                            List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()))
                     );
 
             // Guarda a autenticação no SecurityContext

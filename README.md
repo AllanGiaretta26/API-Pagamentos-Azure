@@ -240,6 +240,8 @@ Authorization: Bearer eyJhbGciOiJIUzM4NCJ9...
 
 Pagamento de outro lojista responde `404`.
 
+A conta é consultada a cada requisição: desativar um usuário ou mudar a role vale na hora, mesmo para tokens já emitidos.
+
 ---
 
 ## 🔁 Idempotência

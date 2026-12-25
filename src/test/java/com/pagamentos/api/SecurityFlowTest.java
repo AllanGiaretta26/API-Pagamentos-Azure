@@ -308,6 +308,23 @@ class SecurityFlowTest {
         cadastrar("b", "é".repeat(36), "b@email.com").andExpect(status().isCreated());
     }
 
+    // S-011
+    @Test
+    void contaDesativadaOuRebaixadaPerdeOAcessoNaHora() throws Exception {
+        User a = usuario("a", UserRole.ADMIN);
+        String token = "Bearer " + jwtUtil.generateToken(a);
+        criar(a, null, CORPO).andExpect(status().isCreated());
+
+        a.setRole(UserRole.READ_ONLY);
+        a = users.save(a);
+        mockMvc.perform(get("/payments").header("Authorization", token)).andExpect(status().isOk());
+        mockMvc.perform(post("/webhook-secret").header("Authorization", token)).andExpect(status().isForbidden());
+
+        a.setActive(false);
+        users.save(a);
+        mockMvc.perform(get("/payments").header("Authorization", token)).andExpect(status().isForbidden());
+    }
+
     private ResultActions cadastrar(String nome, String senha, String email) throws Exception {
         return mockMvc.perform(post("/auth/register").contentType(MediaType.APPLICATION_JSON).content(
                 "{\"username\":\"" + nome + "\",\"password\":\"" + senha + "\",\"email\":\"" + email + "\"}"));
